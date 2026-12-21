@@ -6,8 +6,10 @@ coverage/
 *.tsbuildinfo
 data/
 
-# Personal planning: local only
+# Personal planning and agent context: local only
+CLAUDE.md
 TASKS.md
+LOG.md
 notes/
 
 # Secrets: never committed
