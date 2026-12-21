@@ -6,6 +6,10 @@ coverage/
 *.tsbuildinfo
 data/
 
+# Personal planning: local only
+TASKS.md
+notes/
+
 # Secrets: never committed
 .dev.vars
 .dev.vars.*
