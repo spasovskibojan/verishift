@@ -1,0 +1,108 @@
+# ADR-001: Stack and free-tier limits
+
+Status: Draft (limits verified 21 Dec 2026; R2 card, Groq console and Queues checked in the dashboards the same day)
+
+## Context
+Verishift runs on free tiers only: no card, no custom domain (`*.vercel.app`, `*.workers.dev`).
+The architecture is sized to the vendor limits below; vendors change them, so each row has a source and a date.
+
+## Limits
+
+| Service | Limit | Value | Source | Checked |
+|---|---|---|---|---|
+| Workers Free | CPU per HTTP request | 10 ms | https://developers.cloudflare.com/workers/platform/limits/ | 2026-12-21 |
+| Workers Free | CPU per Cron Trigger | 10 ms | https://developers.cloudflare.com/workers/platform/limits/ | 2026-12-21 |
+| Workers Free | Cron wall time | 15 min | https://developers.cloudflare.com/workers/platform/limits/ | 2026-12-21 |
+| Workers Free | Subrequests per invocation | 50 (each redirect hop counts) | https://developers.cloudflare.com/workers/platform/limits/ | 2026-12-21 |
+| Workers Free | Subrequests to internal services (KV, R2) | 1,000 | https://developers.cloudflare.com/workers/platform/limits/ | 2026-12-21 |
+| Workers Free | Cron Triggers per account | 5 | https://developers.cloudflare.com/workers/platform/limits/ | 2026-12-21 |
+| Workers Free | Requests per day | 100,000 (reset 00:00 UTC) | https://developers.cloudflare.com/workers/platform/limits/ | 2026-12-21 |
+| Workers Free | Worker size | 64 MiB uncompressed, no compressed limit | https://developers.cloudflare.com/workers/platform/limits/ | 2026-12-21 |
+| Workers Free | Memory per isolate | 128 MB | https://developers.cloudflare.com/workers/platform/limits/ | 2026-12-21 |
+| Workers | CPU limits in `wrangler dev` | not enforced locally; local timers don't reflect production CPU | https://developers.cloudflare.com/workers/observability/dev-tools/cpu-usage/ | 2026-12-21 |
+| Workers | Service binding call | counts as a subrequest; max 32 Worker invocations per request; own CPU budget: unverified | https://developers.cloudflare.com/workers/runtime-apis/bindings/service-bindings/ | 2026-12-21 |
+| Workers | Cron day-of-week | 1 = Sunday … 7 = Saturday; `MON` names supported; UTC | https://developers.cloudflare.com/workers/configuration/cron-triggers/ | 2026-12-21 |
+| R2 | Free usage | 10 GB-month, 1M Class A, 10M Class B per month | https://developers.cloudflare.com/r2/pricing/ | 2026-12-21 |
+| R2 | Card to enable | required: "Activate R2" opens a checkout that asks for a card, Apple/Google Pay or PayPal ($0/month) | https://dash.cloudflare.com/?to=/:account/r2/overview | 2026-12-21 |
+| Workers KV Free | Reads / writes per day | 100,000 / 1,000 | https://developers.cloudflare.com/kv/platform/limits/ | 2026-12-21 |
+| Workers KV Free | Value size / storage | 25 MiB / 1 GB | https://developers.cloudflare.com/kv/platform/limits/ | 2026-12-21 |
+| Workers KV Free | Deletes / lists per day | 1,000 / 1,000 | https://developers.cloudflare.com/kv/platform/pricing/ | 2026-12-21 |
+| Workers KV Free | Writes to the same key | 1 per second | https://developers.cloudflare.com/kv/platform/limits/ | 2026-12-21 |
+| Workers KV Free | Key size | 512 bytes | https://developers.cloudflare.com/kv/platform/limits/ | 2026-12-21 |
+| Workers KV Free | Over a daily limit | further operations of that type fail with an error until 00:00 UTC | https://developers.cloudflare.com/kv/platform/pricing/ | 2026-12-21 |
+| Workers AI | Free allocation | 10,000 neurons/day; over it, calls fail | https://developers.cloudflare.com/workers-ai/platform/pricing/ | 2026-12-21 |
+| Workers AI | llama-3.3-70b-instruct-fp8-fast | 26,668 in / 204,805 out neurons per M tokens | https://developers.cloudflare.com/workers-ai/platform/pricing/ | 2026-12-21 |
+| Workers AI | JSON mode | `response_format` json_object/json_schema; schema not guaranteed; no streaming | https://developers.cloudflare.com/workers-ai/features/json-mode/ | 2026-12-21 |
+| Groq Free | Rate limits (openai/gpt-oss-20b, gpt-oss-120b) | 10 RPM, 100 RPD, 8K TPM, 200K TPD (org base limits, console) | https://console.groq.com/settings/limits | 2026-12-21 |
+| Groq Free | Card for free use | not required | https://console.groq.com/settings/billing | 2026-12-21 |
+| Queues Free | Operations | 10,000/day (write + read + delete ≈ 3 per message, per 64 KB) | https://developers.cloudflare.com/queues/platform/pricing/ | 2026-12-21 |
+| Queues Free | Queues / retention | 10,000 per account / 24 h, not configurable | https://developers.cloudflare.com/queues/platform/pricing/ | 2026-12-21 |
+| Queues Free | Available without card | yes (test queue created in dashboard) | https://dash.cloudflare.com/?to=/:account/workers/queues | 2026-12-21 |
+| Neon Free | Compute | 100 CU-hours per project per month; exhausted = compute suspended until next period | https://neon.com/docs/introduction/plans | 2026-12-21 |
+| Neon Free | Projects / branches | 100 projects / 10 branches per project | https://neon.com/docs/introduction/plans | 2026-12-21 |
+| Neon Free | Storage | 1 GB per project, 20 GB account | https://neon.com/docs/introduction/plans | 2026-12-21 |
+| Neon Free | Max compute | 2 CU | https://neon.com/docs/introduction/plans | 2026-12-21 |
+| Neon Free | Scale to zero | after 5 min idle; cannot be disabled | https://neon.com/docs/introduction/plans | 2026-12-21 |
+| Neon Free | Restore window / snapshots | 6 h (up to 1 GB of changes) / 1 manual, no scheduled backups | https://neon.com/docs/introduction/plans | 2026-12-21 |
+| Neon Free | Egress | 5 GB per project per month | https://neon.com/docs/introduction/plans | 2026-12-21 |
+| Neon | Region | `aws-eu-central-1` (Frankfurt) available | https://neon.com/docs/introduction/regions | 2026-12-21 |
+| Neon | Serverless driver (HTTP) | each query = one fetch; non-interactive `sql.transaction` only | https://neon.com/docs/serverless/serverless-driver | 2026-12-21 |
+| Vercel Hobby | Use | "personal or non-commercial use" only (ToS §4) | https://vercel.com/legal/terms | 2026-12-21 |
+| Vercel Hobby | Functions | 1M invocations, 4 active CPU-hrs, 360 GB-hrs memory, 300 s max duration | https://vercel.com/docs/plans/hobby | 2026-12-21 |
+| Vercel Hobby | Transfer / CDN requests | 100 GB / 1M | https://vercel.com/docs/plans/hobby | 2026-12-21 |
+| Vercel Hobby | Over limit | team can be paused ~30 days | https://vercel.com/docs/limits/fair-use-guidelines | 2026-12-21 |
+| Vercel Hobby | Function region | single region, selectable; default `iad1` | https://vercel.com/docs/functions/configuring-functions/region | 2026-12-21 |
+| Vercel Hobby | WAF custom rules | up to 3 | https://vercel.com/docs/plans/hobby | 2026-12-21 |
+| Resend Free | Quota | 100/day, 3,000/month, 10 req/s | https://resend.com/docs/knowledge-base/account-quotas-and-limits | 2026-12-21 |
+| Resend | Without verified domain | `resend.dev` sends only to the account owner's address | https://resend.com/docs/knowledge-base/403-error-resend-dev-domain | 2026-12-21 |
+| Turnstile | Hostnames | any site, not proxied needed; standalone hostnames, no wildcards, 10 per widget (Free) | https://developers.cloudflare.com/turnstile/concepts/hostname-management/ | 2026-12-21 |
+| Telegram Bot API | Rate | 1 msg/s per chat, 20/min per group, ~30/s bulk | https://core.telegram.org/bots/faq | 2026-12-21 |
+| GitHub Actions | Public repos | standard runners free | https://docs.github.com/en/billing/concepts/product-billing/github-actions | 2026-12-21 |
+| GitHub Actions | Schedule | may be delayed or dropped; min 5 min; disabled after 60 days without activity (public repo) | https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows | 2026-12-21 |
+| GitHub Pages | Limits | 1 GB site, 100 GB/month soft, no commercial hosting | https://docs.github.com/en/pages/getting-started-with-github-pages/github-pages-limits | 2026-12-21 |
+| Wayback CDX | Params | `from=`/`to=` 1–14 digits, `collapse=digest` (adjacent), `filter=statuscode:200`, `output=json` | https://github.com/internetarchive/wayback/blob/master/wayback-cdx-server/README.md | 2026-12-21 |
+| Wayback CDX | Rate limit | no official number: unverified (client library cites 24 searches/min) | https://wayback.readthedocs.io/en/latest/release-history.html | 2026-12-21 |
+| UptimeRobot Free | Monitors | 50, 5-min interval, personal and commercial, no card | https://uptimerobot.com/pricing/ | 2026-12-21 |
+| Healthchecks.io Hobbyist | Checks | 20 | https://healthchecks.io/pricing/ | 2026-12-21 |
+
+## Consequences for the plan
+- R2 needs a card (confirmed in the dashboard) → KV: raw HTML gzipped to KV only when `content_hash` is new (≤ 1,000 writes/day, 1 GB total). The Wayback backfill stops at ~900 KV writes/day. D1, Neon, B2 and GitHub were considered and rejected on 21 Dec (second database, shared space, extra vendor, public content).
+- `CLAIM_LIMIT` starts at 4; a subrequest counter (fetches + redirect hops + Neon HTTP queries) stops new work at ≤ 45.
+- Separate Neon projects for dev and prod (each gets 100 CU-h), autoscaling capped at 0.25 CU.
+- ISR / health responses use `revalidate = 900` so traffic and monitors don't keep Neon awake.
+- Resend sends only to your own address until a domain exists; subscriber email needs another sender.
+- Vercel Hobby is non-commercial: no payments on Hobby; first payment means Vercel Pro or a move.
+- Weekly email cron is `0 8 * * MON`, because in Cloudflare cron 1 = Sunday.
+- Set `"regions": ["fra1"]` in `vercel.json` (default is `iad1`).
+
+## Open checks
+| Check | Owner | When |
+|---|---|---|
+| KV storage under 70% of 1 GB; if not, move raw pages to R2 (card) or D1 | Maintainer | weekly from week 2, and before the Wayback backfill |
+| CPU p95 per page in production | Maintainer | at the first production deploy |
+
+## Approved libraries
+Approved on 2026-12-21. Versions checked on npm the same day. Pin exact versions (`save-exact`). Install each package only when a task needs it, and re-check its version then.
+
+| Package | Version | For | Note |
+|---|---|---|---|
+| typescript | 7.1.2 | All | Native (Go) compiler. If Next.js or drizzle-kit break on it, fall back to the latest 5.x |
+| @cloudflare/workers-types | 5.20261217.1 | Worker types | |
+| wrangler | 4.176.0 | Worker dev + deploy | Needs Node ≥ 22.19 |
+| vitest | 5.1.2 | Tests | |
+| @cloudflare/vitest-plugin | 1.13.0 | Tests in the Workers runtime | Renamed from `@cloudflare/vitest-pool-workers` (deprecated); peer `vitest ^4.1 \|\| ^5` |
+| drizzle-orm | 0.45.4 | Queries | Drizzle v1 is still beta (`1.0.0-beta.*` tags only): stay on stable 0.x, import from `drizzle-orm/neon-http` |
+| drizzle-kit | 0.31.11 | Migrations | Same: stable 0.x |
+| @neondatabase/serverless | 1.2.2 | DB driver (HTTP + WebSocket Pool) | |
+| zod | 4.6.7 | Validation | |
+| diff | 9.0.0 | Before/after text | |
+| fast-xml-parser | 5.12.1 | RSS/Atom | |
+| @modelcontextprotocol/server | 2.6.0 | MCP endpoint | SDK v2 split into packages; replaces `@modelcontextprotocol/sdk` 1.x |
+| next | 16.5.3 | Web | |
+| react, react-dom | 19.3.1 | Web | |
+| tailwindcss | 4.3.5 | Styling | |
+| shadcn | 4.24.1 | UI components | CLI only (`pnpm dlx`), copies code into the repo; not a dependency |
+| recharts | 3.11.3 | Charts | |
+| better-auth | 1.7.31 | Login (February) | Not installed until February |
+
+Runtime: Node 24 (local v24.22.3, `.nvmrc`), pnpm 12.30.1. No SDKs for Groq, Telegram or Resend: plain `fetch`.
