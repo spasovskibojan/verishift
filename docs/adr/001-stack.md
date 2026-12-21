@@ -74,6 +74,7 @@ The architecture is sized to the vendor limits below; vendors change them, so ea
 - Vercel Hobby is non-commercial: no payments on Hobby; first payment means Vercel Pro or a move.
 - Weekly email cron is `0 8 * * MON`, because in Cloudflare cron 1 = Sunday.
 - Set `"regions": ["fra1"]` in `vercel.json` (default is `iad1`).
+- Repo is public under AGPL-3.0 (decided 21 Dec): anyone running it as a service must publish their changes.
 
 ## Open checks
 | Check | Owner | When |
