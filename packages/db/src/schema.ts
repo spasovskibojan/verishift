@@ -1,0 +1,114 @@
+import {
+  type AnyPgColumn,
+  bigint,
+  boolean,
+  integer,
+  jsonb,
+  pgEnum,
+  pgTable,
+  text,
+  timestamp,
+  unique,
+} from "drizzle-orm/pg-core";
+
+const id = () => bigint("id", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity();
+const fk = (name: string) => bigint(name, { mode: "number" });
+const tz = (name: string) => timestamp(name, { withTimezone: true });
+const counter = (name: string) => integer(name).notNull().default(0);
+
+export const sourceKind = pgEnum("source_kind", ["pricing", "changelog", "releases"]);
+export const sourceStatus = pgEnum("source_status", ["active", "unstable", "blocked", "dead"]);
+export const snapshotOrigin = pgEnum("snapshot_origin", ["live", "wayback"]);
+export const changeState = pgEnum("change_state", [
+  "candidate",
+  "confirmed",
+  "ab_flip",
+  "historical",
+  "extracted",
+]);
+export const runStatus = pgEnum("run_status", ["running", "succeeded", "failed"]);
+
+export const companies = pgTable("companies", {
+  id: id(),
+  slug: text("slug").notNull().unique(),
+  name: text("name").notNull(),
+  website: text("website").notNull(),
+  isHidden: boolean("is_hidden").notNull().default(false),
+  createdAt: tz("created_at").notNull().defaultNow(),
+});
+
+export const sources = pgTable("sources", {
+  id: id(),
+  companyId: fk("company_id")
+    .notNull()
+    .references(() => companies.id, { onDelete: "restrict" }),
+  url: text("url").notNull(),
+  normalizedUrl: text("normalized_url").notNull().unique(),
+  kind: sourceKind("kind").notNull(),
+  isCanary: boolean("is_canary").notNull().default(false),
+  etag: text("etag"),
+  lastModified: text("last_modified"),
+  nextCheckAt: tz("next_check_at").notNull().defaultNow(),
+  leaseUntil: tz("lease_until"),
+  failCount: counter("fail_count"),
+  status: sourceStatus("status").notNull().default("active"),
+  statusReason: text("status_reason"),
+  candidateStreak: counter("candidate_streak"),
+  baselineSnapshotId: fk("baseline_snapshot_id").references((): AnyPgColumn => snapshots.id, {
+    onDelete: "restrict",
+  }),
+  createdAt: tz("created_at").notNull().defaultNow(),
+});
+
+export const snapshots = pgTable(
+  "snapshots",
+  {
+    id: id(),
+    sourceId: fk("source_id")
+      .notNull()
+      .references(() => sources.id, { onDelete: "restrict" }),
+    fetchedAt: tz("fetched_at").notNull().defaultNow(),
+    lastSeenAt: tz("last_seen_at").notNull().defaultNow(),
+    origin: snapshotOrigin("origin").notNull(),
+    httpStatus: integer("http_status").notNull(),
+    canonVersion: integer("canon_version").notNull(),
+    contentHash: text("content_hash").notNull(),
+    blockHashes: jsonb("block_hashes").$type<string[]>().notNull(),
+    rawKey: text("raw_key").notNull(),
+  },
+  (table) => [unique().on(table.sourceId, table.canonVersion, table.contentHash)],
+);
+
+export const changes = pgTable("changes", {
+  id: id(),
+  sourceId: fk("source_id")
+    .notNull()
+    .references(() => sources.id, { onDelete: "restrict" }),
+  prevSnapshotId: fk("prev_snapshot_id")
+    .notNull()
+    .references(() => snapshots.id, { onDelete: "restrict" }),
+  newSnapshotId: fk("new_snapshot_id")
+    .notNull()
+    .references(() => snapshots.id, { onDelete: "restrict" }),
+  state: changeState("state").notNull().default("candidate"),
+  recheckAt: tz("recheck_at"),
+  changedBlocks: jsonb("changed_blocks").$type<string[]>().notNull(),
+  createdAt: tz("created_at").notNull().defaultNow(),
+});
+
+export const runs = pgTable("runs", {
+  id: id(),
+  startedAt: tz("started_at").notNull().defaultNow(),
+  finishedAt: tz("finished_at"),
+  status: runStatus("status").notNull().default("running"),
+  error: text("error"),
+  claimed: counter("claimed"),
+  fetched: counter("fetched"),
+  changed: counter("changed"),
+  confirmed: counter("confirmed"),
+  noise: counter("noise"),
+  failed: counter("failed"),
+  subrequests: counter("subrequests"),
+  llmCalls: counter("llm_calls"),
+  tokens: counter("tokens"),
+});
