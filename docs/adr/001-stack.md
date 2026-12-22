@@ -66,7 +66,7 @@ The architecture is sized to the vendor limits below; vendors change them, so ea
 | Healthchecks.io Hobbyist | Checks | 20 | https://healthchecks.io/pricing/ | 2026-12-21 |
 
 ## Consequences for the plan
-- R2 needs a card (confirmed in the dashboard) → KV: raw HTML gzipped to KV only when `content_hash` is new (≤ 1,000 writes/day, 1 GB total). The Wayback backfill stops at ~900 KV writes/day. D1, Neon, B2 and GitHub were considered and rejected on 21 Dec (second database, shared space, extra vendor, public content).
+- R2 needs a card (confirmed in the dashboard) → KV: raw HTML goes to KV only when `content_hash` is new (≤ 1,000 writes/day, 1 GB total). The Worker stores it without gzip: on 22 Dec, in local workerd, gzip took 1–41 ms per page and a tick has 10 ms. Pages average 750 KB, so 1 GB holds about 1,400. The Wayback backfill stops at ~900 KV writes/day. D1, Neon, B2 and GitHub were considered and rejected on 21 Dec (second database, shared space, extra vendor, public content).
 - `CLAIM_LIMIT` starts at 4; a subrequest counter (fetches + redirect hops + Neon HTTP queries) stops new work at ≤ 45.
 - Separate Neon projects for dev and prod (each gets 100 CU-h), autoscaling capped at 0.25 CU.
 - ISR / health responses use `revalidate = 900` so traffic and monitors don't keep Neon awake.
