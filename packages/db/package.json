@@ -10,10 +10,12 @@
     "typecheck": "tsc -p tsconfig.json",
     "test": "vitest run --passWithNoTests",
     "db:generate": "drizzle-kit generate",
-    "db:migrate": "drizzle-kit migrate"
+    "db:migrate": "drizzle-kit migrate",
+    "db:seed": "node scripts/seed.ts"
   },
   "dependencies": {
     "@neondatabase/serverless": "catalog:",
+    "@verishift/core": "workspace:*",
     "drizzle-orm": "catalog:"
   },
   "devDependencies": {

@@ -212,6 +212,10 @@ importers:
   apps/web: {}
 
   apps/worker:
+    dependencies:
+      '@verishift/core':
+        specifier: workspace:*
+        version: link:../../packages/core
     devDependencies:
       '@cloudflare/workers-types':
         specifier: 'catalog:'
@@ -240,6 +244,9 @@ importers:
       '@neondatabase/serverless':
         specifier: 'catalog:'
         version: 1.2.2
+      '@verishift/core':
+        specifier: workspace:*
+        version: link:../core
       drizzle-orm:
         specifier: 'catalog:'
         version: 0.45.4(@cloudflare/workers-types@5.20261217.1)(@neondatabase/serverless@1.2.2)

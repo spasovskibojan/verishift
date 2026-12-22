@@ -10,6 +10,7 @@
     "typecheck": "pnpm -r typecheck",
     "test": "pnpm -r test",
     "db:generate": "pnpm --filter @verishift/db db:generate",
-    "db:migrate": "pnpm --filter @verishift/db db:migrate"
+    "db:migrate": "pnpm --filter @verishift/db db:migrate",
+    "db:seed": "pnpm --filter @verishift/db db:seed"
   }
 }
