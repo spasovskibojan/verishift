@@ -1,0 +1,16 @@
+company,website,kind,url,robots_note,tos_note
+ElevenLabs,https://elevenlabs.io/,pricing,https://elevenlabs.io/pricing,Page allowed for all bots (2026-12-22),Usage policy allows bots that follow robots.txt (2026-12-22)
+Google Gemini,https://gemini.google/,pricing,https://gemini.google/subscriptions/,Page allowed for all bots (2026-12-22),Terms allow automated access that follows robots.txt (2026-12-22)
+GitHub Copilot,https://github.com/features/copilot,pricing,https://docs.github.com/en/copilot/get-started/plans,Page allowed for all bots (2026-12-22),Docs are licensed under CC BY 4.0 (2026-12-22)
+Hugging Face,https://huggingface.co/,pricing,https://huggingface.co/pricing,Page allowed for all bots (2026-12-22),No rule against bots found in the terms or usage policy (2026-12-22)
+Zapier,https://zapier.com/,pricing,https://zapier.com/pricing,Page allowed for all bots (2026-12-22),No rule against bots found in the terms or usage policy (2026-12-22)
+n8n,https://n8n.io/,pricing,https://n8n.io/pricing/,Page allowed for all bots (2026-12-22),No rule against bots found in the terms or usage policy (2026-12-22)
+Synthesia,https://www.synthesia.io/,pricing,https://www.synthesia.io/pricing,Page allowed for all bots (2026-12-22),"Usage policy forbids scraping for training AI, which we don't do (2026-12-22)"
+Otter,https://otter.ai/,pricing,https://otter.ai/pricing,Page allowed for all bots (2026-12-22),No rule against bots found in the terms or usage policy (2026-12-22)
+Speechify,https://speechify.com/,pricing,https://speechify.com/pricing/,Page allowed for all bots (2026-12-22),No rule against bots found in the terms or usage policy (2026-12-22)
+Replicate,https://replicate.com/,pricing,https://replicate.com/pricing,Page allowed for all bots (2026-12-22),"Terms forbid scraping personal data from outputs, which we don't do (2026-12-22)"
+Clay,https://www.clay.com/,pricing,https://www.clay.com/pricing,Page allowed for all bots (2026-12-22),No rule against bots found in the terms or usage policy (2026-12-22)
+Zed,https://zed.dev/,pricing,https://zed.dev/pricing,Page allowed for all bots (2026-12-22),No rule against bots found in the terms or usage policy (2026-12-22)
+Dify,https://dify.ai/,pricing,https://dify.ai/pricing,Page allowed for all bots (2026-12-22),No rule against bots found in the terms or usage policy (2026-12-22)
+Todoist,https://www.todoist.com/,pricing,https://www.todoist.com/pricing,Page allowed for all bots (2026-12-22),No rule against bots found in the terms or usage policy (2026-12-22)
+Sourcegraph,https://sourcegraph.com/,pricing,https://sourcegraph.com/pricing,Page allowed for all bots (2026-12-22),No rule against bots found in the terms or usage policy (2026-12-22)
