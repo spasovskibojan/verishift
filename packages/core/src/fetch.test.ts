@@ -50,6 +50,13 @@ describe("fetchPage: responses", () => {
     expect(fetch.mock.calls[0]?.[1].redirect).toBe("manual");
   });
 
+  it("always asks for English, so a page can't switch language between checks", async () => {
+    const fetch = fakeFetch(page());
+    await fetchPage(SOURCE, { fetch });
+
+    expect(sentHeaders(fetch).get("Accept-Language")).toBe("en");
+  });
+
   it("sends the validators and returns not_modified on 304", async () => {
     const fetch = fakeFetch(new Response(null, { status: 304 }));
     const result = await fetchPage(SOURCE, { fetch, etag: '"v1"', lastModified: "yesterday" });

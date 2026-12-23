@@ -78,6 +78,7 @@ function requestHeaders({ etag, lastModified }: FetchPageOptions): Record<string
   return {
     "User-Agent": USER_AGENT,
     Accept: "text/html",
+    "Accept-Language": "en",
     ...(etag ? { "If-None-Match": etag } : {}),
     ...(lastModified ? { "If-Modified-Since": lastModified } : {}),
   };
