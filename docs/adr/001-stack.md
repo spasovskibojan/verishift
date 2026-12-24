@@ -115,6 +115,7 @@ Approved on 2026-12-21. Versions checked on npm the same day. Pin exact versions
 | Package | Version | For | Note |
 |---|---|---|---|
 | typescript | 7.1.2 | All | Native (Go) compiler. If Next.js or drizzle-kit break on it, fall back to the latest 5.x |
+| @types/node | 24.19.5 | Types for the database scripts | Approved 24 Dec. Dev only, same major as Node |
 | @cloudflare/workers-types | 5.20261217.1 | Worker types | |
 | wrangler | 4.176.0 | Worker dev + deploy | Needs Node ≥ 22.19 |
 | vitest | 5.1.2 | Tests | |
