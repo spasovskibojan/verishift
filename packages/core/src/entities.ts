@@ -10,12 +10,17 @@ const NAMED: Record<string, string> = {
 };
 const ENTITY = /&(?:#x([0-9a-f]{1,6})|#(\d{1,7})|([a-z][a-z0-9]{1,30}));?/gi;
 const MAX_CODE_POINT = 0x10ffff;
+// Browsers read the numbers 128-159 as Windows-1252, so "&#128;" is €.
+const WINDOWS_1252_START = 128;
+const WINDOWS_1252 = "€\u0081‚ƒ„…†‡ˆ‰Š‹Œ\u008dŽ\u008f\u0090‘’“”•–—˜™š›œ\u009džŸ";
 
 export function decodeEntities(text: string): string {
   if (!text.includes("&")) return text;
   return text.replace(ENTITY, (entity, hex?: string, decimal?: string, name?: string) => {
-    if (name) return NAMED[name] ?? entity;
+    if (name) return Object.hasOwn(NAMED, name) ? NAMED[name]! : entity;
     const codePoint = hex ? parseInt(hex, 16) : Number(decimal);
+    const legacy = WINDOWS_1252[codePoint - WINDOWS_1252_START];
+    if (legacy) return legacy;
     return codePoint > 0 && codePoint <= MAX_CODE_POINT ? String.fromCodePoint(codePoint) : entity;
   });
 }

@@ -51,6 +51,25 @@ describe("fingerprint", () => {
     expect(after.contentHash).not.toBe(before.contentHash);
   });
 
+  it("notices when a feature without text moves to another plan", async () => {
+    const [pro, team, sso, api] = ["<h2>Pro</h2><p>$20</p>", "<h2>Team</h2><p>$30</p>", "<h4>SSO</h4>", "<h4>API</h4>"];
+    const before = await hash(pro + sso + team + api);
+    const after = await hash(pro + team + sso + api);
+    expect(after.contentHash).not.toBe(before.contentHash);
+  });
+
+  it("notices a shorter trial in a dropdown and a price above a star", async () => {
+    const trial = (days: number) => `<nav class="w-dropdown-list"><p>Try it with a ${days}-day free trial.</p></nav>`;
+    expect((await hash(page({ extra: trial(7) }))).contentHash).not.toBe((await hash(page({ extra: trial(30) }))).contentHash);
+    const popular = (price: string) => page({ extra: `<h2>Team</h2><p>${price}</p><p>★ Most popular</p>` });
+    expect((await hash(popular("$59"))).contentHash).not.toBe((await hash(popular("$49"))).contentHash);
+  });
+
+  it("notices when an offer is extended", async () => {
+    const offer = (end: string) => page({ extra: `<p>50% off until ${end}</p>` });
+    expect((await hash(offer("January 31, 2027"))).contentHash).not.toBe((await hash(offer("January 11, 2027"))).contentHash);
+  });
+
   it("notices when one of two identical blocks is removed", async () => {
     const block = "<h2>Pro</h2><p>$20</p>";
     const before = await hash(block + block);

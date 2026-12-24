@@ -8,8 +8,13 @@ export interface Fingerprint {
 }
 
 export async function fingerprint(blocks: readonly Block[]): Promise<Fingerprint> {
+  const normalized = blocks.map(({ heading, text }) => ({ heading: normalizeText(heading), text: normalizeText(text) }));
   const blockHashes = await Promise.all(
-    blocks.map(({ heading, text }) => sha256(JSON.stringify([normalizeText(heading), normalizeText(text)]))),
+    normalized.map(({ heading, text }, index) => {
+      if (text) return sha256(JSON.stringify([heading, text]));
+      // A feature that is only a heading says nothing without the heading above it.
+      return sha256(JSON.stringify([heading, text, normalized[index - 1]?.heading ?? ""]));
+    }),
   );
   // Sorted, so a page that only reshuffles its blocks keeps its fingerprint.
   const contentHash = await sha256([...blockHashes].sort().join("\n"));

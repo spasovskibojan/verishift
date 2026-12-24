@@ -1,3 +1,4 @@
+import { CURRENCY_CODE, CURRENCY_SYMBOL } from "./currency.ts";
 import { decodeEntities } from "./entities.ts";
 import { scanHtml } from "./html-scan.ts";
 import { hasPrice } from "./quality.ts";
@@ -19,9 +20,15 @@ const INLINE = new Set([
 const CONSENT = /(?:^|[\s_-])(?:cookies?|consent|gdpr|onetrust|osano|cky|usercentrics|cybotcookiebot\w*|didomi|iubenda|klaro|termly)(?:$|[\s_-])/i;
 const CONSENT_CONTAINERS = new Set(["div", "section", "aside", "form"]);
 const FOOTNOTE_ID = /^(?:footnote|fn)(?:[-:_]|\d)/i;
-const FOOTNOTE_NUMBER = /^\d{1,2}(?:[.)]\s*|\s*\n)/;
+// Matches "#fn2", "#footnote:veo" and "#user-content-fn-1", but not "#buy".
+const FOOTNOTE_HREF = /#(?:[\w-]*-)?(?:fn|fnref|footnotes?)(?:[-:_\d]|$)/i;
+const FOOTNOTE_NUMBER = /^\d{1,2}(?:[.)](?!\d)\s*|\s*\n)/;
 const FOOTNOTE_MARK = /^\[?(\d{1,2})\]?$/;
-const PRICE_BEFORE = /[$€£¥₹]\s?\d[\d,]*$/;
+const PRICE_BEFORE = new RegExp(
+  String.raw`(?:${CURRENCY_SYMBOL}|(?<!\p{L})${CURRENCY_CODE})\s?\d[\d,]{0,20}$|\d\s?(?:${CURRENCY_SYMBOL}|${CURRENCY_CODE})$`,
+  "u",
+);
+const CURRENCY_BEFORE = new RegExp(String.raw`(?<!\p{L})${CURRENCY_CODE}$`, "u");
 const STAR_COUNT = /^(?:stars?\s*)?\d[\d.,]*\s?[km]?\+?(?:\s*stars?)?$/i;
 const GITHUB_LINK = /^(?:https?:)?\/\/(?:www\.)?github\.com\//i;
 // Pricing cards use <footer> too. Only a site footer is mostly links.
@@ -29,7 +36,7 @@ const MIN_SITE_FOOTER_LINKS = 5;
 // Real pages stay far below it. Keeps broken markup from making the scan quadratic.
 const MAX_WATCHED = 64;
 
-type Kind = "nav" | "footer" | "dialog" | "consent" | "footnote" | "sup" | "footnoteLink" | "githubLink";
+type Kind = "nav" | "footer" | "dialog" | "consent" | "footnote" | "sup" | "footnoteLink" | "githubLink" | "link";
 
 interface Position {
   blockCount: number;
@@ -47,6 +54,7 @@ interface Watched {
   kind: Kind;
   depth: number;
   linkCount: number;
+  linkTextLength: number;
   hasFootnoteLink: boolean;
   start: Position;
 }
@@ -58,9 +66,17 @@ export function canonicalize(html: string): Block[] {
   const watched: Watched[] = [];
 
   const finish = (index: number) => {
-    for (const element of watched.splice(index).reverse()) {
+    while (watched.length > index) {
+      const element = watched.pop()!;
       if (element.kind === "footnote") writer.endFootnote(element.start.heading);
-      else if (isNoise(element, writer)) writer.rollback(element.start);
+      else if (isNoise(element, writer)) {
+        writer.rollback(element.start);
+        continue;
+      }
+      const outer = watched.at(-1);
+      if (!outer) continue;
+      const isLink = element.tag === "a" || element.tag === "button";
+      outer.linkTextLength += isLink ? writer.textSince(element.start).length : element.linkTextLength;
     }
   };
 
@@ -95,6 +111,7 @@ export function canonicalize(html: string): Block[] {
         kind,
         depth: 1,
         linkCount: 0,
+        linkTextLength: 0,
         hasFootnoteLink: watched.some((element) => element.kind === "footnoteLink"),
         start: writer.position(),
       });
@@ -127,11 +144,12 @@ function isInline(tag: string): boolean {
 
 function kindOf(tag: string, attributes: string): Kind | null {
   if (tag === "sup") return "sup";
+  if (tag === "button") return "link";
   if (tag === "nav" || tag === "footer" || tag === "dialog") return tag;
   if (tag === "a") {
     const href = attribute(attributes, "href");
     if (GITHUB_LINK.test(href)) return "githubLink";
-    return href.includes("#") ? "footnoteLink" : null;
+    return FOOTNOTE_HREF.test(href) ? "footnoteLink" : "link";
   }
 
   const id = attribute(attributes, "id");
@@ -145,11 +163,16 @@ function isNoise(element: Watched, writer: BlockWriter): boolean {
   switch (element.kind) {
     case "footnote":
     case "footnoteLink":
+    case "link":
       return false;
     case "githubLink":
       return STAR_COUNT.test(writer.textSince(element.start));
     case "sup":
       return isFootnoteMark(writer.textSince(element.start), element.start.buffer, element.hasFootnoteLink);
+    case "nav": {
+      const text = writer.textSince(element.start);
+      return isMostlyLinks(element, text) && !hasPrice(text);
+    }
     case "footer":
       return element.linkCount >= MIN_SITE_FOOTER_LINKS && !hasPrice(writer.textSince(element.start));
     default:
@@ -157,12 +180,19 @@ function isNoise(element: Watched, writer: BlockWriter): boolean {
   }
 }
 
+// Site builders also use <nav> for FAQs and feature lists.
+function isMostlyLinks(element: Watched, text: string): boolean {
+  return element.linkTextLength * 2 >= text.length;
+}
+
 // "$16<sup>99</sup>" is a price, "Omni Flash<sup>11</sup>" is a footnote.
 function isFootnoteMark(mark: string, before: string, isLink: boolean): boolean {
   const digits = FOOTNOTE_MARK.exec(mark)?.[1];
   if (!digits) return false;
+  if (isLink) return true;
   if (PRICE_BEFORE.test(before.trimEnd())) return digits.length === 1;
-  return isLink || /\p{L}$/u.test(before);
+  if (CURRENCY_BEFORE.test(before.trimEnd())) return false;
+  return /\p{L}$/u.test(before);
 }
 
 function attribute(attributes: string, name: "id" | "class" | "href"): string {

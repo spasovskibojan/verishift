@@ -31,6 +31,10 @@ describe("canonicalize: blocks", () => {
     expect(textOf("<p>&euro;20&nbsp;&#47;&#x6d;onth\n\t&amp;  tax &unknown;</p>")).toBe("€20 /month & tax &unknown;");
   });
 
+  it("decodes Windows-1252 numbers and ignores names from Object.prototype", () => {
+    expect(textOf("<p>&#128;20 &#x99; &constructor; &toString;</p>")).toBe("€20 ™ &constructor; &toString;");
+  });
+
   it("returns nothing for an empty page", () => {
     expect(canonicalize("")).toEqual([]);
     expect(canonicalize("<html><head><title>Pricing</title></head><body><div id=root></div></body></html>")).toEqual([]);
@@ -46,7 +50,8 @@ describe("canonicalize: noise", () => {
     ["svg", "<svg><title>Logo</title><text>x</text></svg>"],
     ["iframe", "<iframe src=x>fallback</iframe>"],
     ["comment", "<!-- <p>$99</p> -->"],
-    ["nav", "<nav><a href=/blog>Blog</a><nav>Inner</nav></nav>"],
+    ["nav", "<nav><a href=/blog>Blog</a><nav><a href=/x>Inner</a> Menu</nav></nav>"],
+    ["a nav with buttons", "<nav><button>Products</button><button>Solutions</button><a href=/x>Docs</a></nav>"],
     ["dialog", "<dialog>Subscribe to our newsletter</dialog>"],
     ["cookie banner by id", `<div id="cookie-banner"><h2>We value your privacy</h2><div><button>Accept</button></div></div>`],
     ["cookie banner by class", `<section class="fixed CookieConsent cookie_consent">We use cookies</section>`],
@@ -66,7 +71,27 @@ describe("canonicalize: noise", () => {
 
   it("keeps plans inside a nav, but not a nav that mentions funding", () => {
     expect(textOf("<nav><h2>Pro</h2><p>$20</p></nav>")).toBe("# Pro\n$20");
-    expect(textOf("<nav>Acme raises $115 Million</nav><p>$20</p>")).toBe("$20");
+    expect(textOf("<nav><a href=/news>Acme raises $115 Million</a></nav><p>$20</p>")).toBe("$20");
+  });
+
+  it("keeps a nav that is mostly text, because site builders put FAQs in one", () => {
+    const faq = (days: number) =>
+      `<nav class="w-dropdown-list"><p>Every plan starts with a ${days}-day free trial. <a href="/signup">Sign up</a></p></nav>`;
+    expect(textOf(faq(30))).toBe("Every plan starts with a 30-day free trial. Sign up");
+    expect(textOf(faq(7))).toContain("7-day free trial");
+  });
+
+  it("keeps the text of a nav when the menus inside it are dropped", () => {
+    const menu = `<nav>${"<a href=/x>Another product page</a>".repeat(5)}</nav>`;
+    expect(textOf(`<nav>${menu}<p>Every plan starts with a 30-day free trial.</p></nav>`)).toBe(
+      "Every plan starts with a 30-day free trial.",
+    );
+  });
+
+  it("counts the text of a button inside a link once", () => {
+    expect(textOf("<nav><a href=/x><button>Start your trial</button></a><p>Free for 30 days.</p><p>No card.</p></nav>")).toBe(
+      "Start your trial\nFree for 30 days.\nNo card.",
+    );
   });
 
   it("keeps a page whose wrapper is named after its cookie banner", () => {
@@ -94,10 +119,21 @@ describe("canonicalize: raised numbers", () => {
     ["cents", "<p>$16<sup>.99</sup></p>", "$16.99"],
     ["cents without a dot", "<p>$16<sup>99</sup></p>", "$1699"],
     ["cents inside a link", `<a href="#buy">$16<sup>99</sup></a>`, "$1699"],
+    ["cents inside a link, with the currency behind them", `<a href="#buy">16<sup>99</sup> €</a>`, "1699 €"],
+    ["cents inside a link inside the raised part", `<p>$16<sup><a href="#buy">99</a></sup></p>`, "$1699"],
+    ["cents inside a link inside the raised part, with the currency behind them", `<p>16<sup><a href="#buy">99</a></sup> €</p>`, "1699 €"],
+    ["a footnote linked the way GitHub does", `<p>$20<sup><a href="#user-content-fn-11">11</a></sup></p>`, "$20"],
+    ["cents after a currency code", "<p>16 EUR<sup>99</sup></p>", "16 EUR99"],
+    ["an amount raised after a currency code", "<p>CHF<sup>16</sup></p>", "CHF16"],
+    ["an amount raised after a currency code, inside a link", `<a href="#buy">CHF<sup>16</sup></a>`, "CHF16"],
     ["a raised currency", "<p><sup>$</sup>16</p>", "$16"],
     ["an exponent", "<p>10<sup>6</sup> tokens</p>", "106 tokens"],
     ["a footnote after a word", "<p>Omni Flash<sup>11</sup></p>", "Omni Flash"],
     ["a footnote after a price", "<p>$20<sup>1</sup> per month</p>", "$20 per month"],
+    ["a footnote after a price with the currency behind it", "<p>20 €<sup>1</sup> per month</p>", "20 € per month"],
+    ["a footnote after a currency code", "<p>20 USD<sup>1</sup> per month</p>", "20 USD per month"],
+    ["a linked two-digit footnote after a price", `<p>$20<a href="#fn11"><sup>11</sup></a></p>`, "$20"],
+    ["the second link back from a footnote", `<p>Taxes apply. <a href="#fnref-1-2">↩<sup>2</sup></a></p>`, "Taxes apply. ↩"],
     ["a linked footnote after a number", `<p>Veo 3.1<a href="#footnote:veo"><sup>11</sup></a></p>`, "Veo 3.1"],
     ["a link inside the footnote mark", `<p>5 GB of 10<sup><a href="#fn2">[2]</a></sup></p>`, "5 GB of 10"],
   ])("%s", (_name, html, expected) => {
@@ -106,6 +142,13 @@ describe("canonicalize: raised numbers", () => {
 
   it("keeps a heading that carries a footnote mark", () => {
     expect(textOf("<h2>Pro<sup>1</sup> plan</h2><p>$20</p>")).toBe("# Pro plan\n$20");
+  });
+
+  it("keeps a decimal at the start of a footnote", () => {
+    expect(canonicalize(`<li id="fn1">2.5x more usage</li><li id="fn2">2.Taxes apply</li>`)).toEqual([
+      { heading: "Footnote", text: "2.5x more usage" },
+      { heading: "Footnote", text: "Taxes apply" },
+    ]);
   });
 
   it("gives every footnote its own block, without its number", () => {
