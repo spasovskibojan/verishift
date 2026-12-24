@@ -1,3 +1,4 @@
+import type { Block } from "@verishift/core";
 import {
   type AnyPgColumn,
   bigint,
@@ -53,6 +54,7 @@ export const sources = pgTable("sources", {
   failCount: counter("fail_count"),
   status: sourceStatus("status").notNull().default("active"),
   statusReason: text("status_reason"),
+  robotsCheckedAt: tz("robots_checked_at"),
   candidateStreak: counter("candidate_streak"),
   baselineSnapshotId: fk("baseline_snapshot_id").references((): AnyPgColumn => snapshots.id, {
     onDelete: "restrict",
@@ -73,8 +75,10 @@ export const snapshots = pgTable(
     httpStatus: integer("http_status").notNull(),
     canonVersion: integer("canon_version").notNull(),
     contentHash: text("content_hash").notNull(),
+    blocks: jsonb("blocks").$type<Block[]>().notNull(),
     blockHashes: jsonb("block_hashes").$type<string[]>().notNull(),
-    rawKey: text("raw_key").notNull(),
+    // Null once the stored HTML of an old version is deleted.
+    rawKey: text("raw_key"),
   },
   (table) => [unique().on(table.sourceId, table.canonVersion, table.contentHash)],
 );
