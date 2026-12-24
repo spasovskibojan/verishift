@@ -16,7 +16,7 @@ VerishiftBot/0.1 (+https://github.com/spasovskibojan/verishift/blob/main/docs/bo
 
 - Public pricing pages, from a list that a person reviews. It doesn't crawl the rest of your site.
 - Each page about 4 times a day, plus one extra check when something changed.
-- HTML only, up to 2 MB per page. It doesn't run scripts, log in or fill in forms.
+- HTML only, up to 4 MB per page. It doesn't run scripts, log in or fill in forms.
 
 ## robots.txt
 

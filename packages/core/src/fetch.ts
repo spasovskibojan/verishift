@@ -3,7 +3,7 @@ import { checkUrl, type GuardReason } from "./guard.ts";
 const USER_AGENT =
   "VerishiftBot/0.1 (+https://github.com/spasovskibojan/verishift/blob/main/docs/bot.md)";
 const DEFAULT_TIMEOUT_MS = 10_000;
-const DEFAULT_MAX_BYTES = 2 * 1024 * 1024;
+const DEFAULT_MAX_BYTES = 4 * 1024 * 1024;
 const MAX_REDIRECTS = 5;
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
 

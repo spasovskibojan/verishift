@@ -20,7 +20,7 @@ A bad source URL or a redirect could point the fetcher at an internal address (S
 - Redirects are followed by hand, at most 5, and every hop goes through `checkUrl()` before it is requested.
 - A redirect must keep the last two hostname labels of the source. Otherwise the result is `redirected` and a person decides.
 - One 10 s timeout covers all hops and the body.
-- The 2 MB limit counts decompressed bytes while streaming, so a compression bomb is cut off early.
+- The 4 MB limit counts decompressed bytes while streaming, so a compression bomb is cut off early.
 - Only `text/html` is read. Scripts are never executed.
 
 ## Known limits
