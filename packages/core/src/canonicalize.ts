@@ -1,10 +1,11 @@
+import { attributePrices } from "./attribute-prices.ts";
 import { CURRENCY_CODE, CURRENCY_SYMBOL } from "./currency.ts";
 import { decodeEntities } from "./entities.ts";
 import { scanHtml } from "./html-scan.ts";
 import { hasPrice } from "./quality.ts";
 
 // Raise it whenever the same HTML would give different blocks or fingerprints.
-export const CANON_VERSION = 1;
+export const CANON_VERSION = 2;
 
 export interface Block {
   heading: string;
@@ -20,14 +21,18 @@ const INLINE = new Set([
 const CONSENT = /(?:^|[\s_-])(?:cookies?|consent|gdpr|onetrust|osano|cky|usercentrics|cybotcookiebot\w*|didomi|iubenda|klaro|termly)(?:$|[\s_-])/i;
 const CONSENT_CONTAINERS = new Set(["div", "section", "aside", "form"]);
 const FOOTNOTE_ID = /^(?:footnote|fn)(?:[-:_]|\d)/i;
-// Matches "#fn2", "#footnote:veo" and "#user-content-fn-1", but not "#buy".
-const FOOTNOTE_HREF = /#(?:[\w-]*-)?(?:fn|fnref|footnotes?)(?:[-:_\d]|$)/i;
+// Matches "#fn2", "#footnote:veo", "#note-1" and "#user-content-fn-1", but not "#buy".
+const FOOTNOTE_HREF = /#(?:[\w-]*-)?(?:fn|fnref|(?:foot)?notes?)(?:[-:_\d]|$)/i;
 const FOOTNOTE_NUMBER = /^\d{1,2}(?:[.)](?!\d)\s*|\s*\n)/;
 const FOOTNOTE_MARK = /^\[?(\d{1,2})\]?$/;
+const FOOTNOTE_MARKS = /^\[?\d{1,2}\]?(?:\s?,\s?\[?\d{1,2}\]?)+$/;
 const PRICE_BEFORE = new RegExp(
-  String.raw`(?:${CURRENCY_SYMBOL}|(?<!\p{L})${CURRENCY_CODE})\s?\d[\d,]{0,20}$|\d\s?(?:${CURRENCY_SYMBOL}|${CURRENCY_CODE})$`,
+  String.raw`(?:${CURRENCY_SYMBOL}|(?<!\p{L})${CURRENCY_CODE})\s?\d[\d,]{0,20}(?:\.\d{2})?$|\d\s?(?:${CURRENCY_SYMBOL}|${CURRENCY_CODE})$`,
   "u",
 );
+const CENTS_BEFORE = /[.,]\d{2}$/;
+// "16^99 €": only the currency behind it shows that the raised part is cents.
+const RAISED_CENTS = new RegExp(String.raw`\^(\d{2})(?=\s?(?:${CURRENCY_SYMBOL}|${CURRENCY_CODE}(?!\p{L})))`, "gu");
 const CURRENCY_BEFORE = new RegExp(String.raw`(?<!\p{L})${CURRENCY_CODE}$`, "u");
 const STAR_COUNT = /^(?:stars?\s*)?\d[\d.,]*\s?[km]?\+?(?:\s*stars?)?$/i;
 const GITHUB_LINK = /^(?:https?:)?\/\/(?:www\.)?github\.com\//i;
@@ -35,6 +40,7 @@ const GITHUB_LINK = /^(?:https?:)?\/\/(?:www\.)?github\.com\//i;
 const MIN_SITE_FOOTER_LINKS = 5;
 // Real pages stay far below it. Keeps broken markup from making the scan quadratic.
 const MAX_WATCHED = 64;
+const ATTRIBUTE_PRICES_HEADING = "Prices in attributes";
 
 type Kind = "nav" | "footer" | "dialog" | "consent" | "footnote" | "sup" | "footnoteLink" | "githubLink" | "link";
 
@@ -64,6 +70,7 @@ interface Watched {
 export function canonicalize(html: string): Block[] {
   const writer = new BlockWriter();
   const watched: Watched[] = [];
+  const pricesInAttributes = new Set<string>();
 
   const finish = (index: number) => {
     while (watched.length > index) {
@@ -72,7 +79,7 @@ export function canonicalize(html: string): Block[] {
       else if (isNoise(element, writer)) {
         writer.rollback(element.start);
         continue;
-      }
+      } else if (element.kind === "sup") writer.separateRaised(element.start);
       const outer = watched.at(-1);
       if (!outer) continue;
       const isLink = element.tag === "a" || element.tag === "button";
@@ -91,6 +98,9 @@ export function canonicalize(html: string): Block[] {
       }
       if (HEADING.test(tag)) writer.startHeading();
       else if (!isInline(tag)) writer.endLine();
+
+      const prices = attributePrices(attributes);
+      if (prices) pricesInAttributes.add(writer.currentHeading ? `${writer.currentHeading}: ${prices}` : prices);
 
       const kind = kindOf(tag, attributes);
       if (!kind || watched.length === MAX_WATCHED) {
@@ -127,7 +137,11 @@ export function canonicalize(html: string): Block[] {
     },
   });
 
-  return writer.finish();
+  const blocks = writer.finish();
+  if (pricesInAttributes.size > 0) {
+    blocks.push({ heading: ATTRIBUTE_PRICES_HEADING, text: [...pricesInAttributes].join("\n") });
+  }
+  return blocks;
 }
 
 function innermost(watched: readonly Watched[], tag: string): Watched | undefined {
@@ -185,12 +199,13 @@ function isMostlyLinks(element: Watched, text: string): boolean {
   return element.linkTextLength * 2 >= text.length;
 }
 
-// "$16<sup>99</sup>" is a price, "Omni Flash<sup>11</sup>" is a footnote.
+// "$16<sup>99</sup>" is a price, "$16.99<sup>11</sup>" and "Omni Flash<sup>11</sup>" have a footnote.
 function isFootnoteMark(mark: string, before: string, isLink: boolean): boolean {
+  const isList = FOOTNOTE_MARKS.test(mark);
   const digits = FOOTNOTE_MARK.exec(mark)?.[1];
-  if (!digits) return false;
+  if (!digits && !isList) return false;
   if (isLink) return true;
-  if (PRICE_BEFORE.test(before.trimEnd())) return digits.length === 1;
+  if (PRICE_BEFORE.test(before.trimEnd())) return isList || digits?.length === 1 || CENTS_BEFORE.test(before.trimEnd());
   if (CURRENCY_BEFORE.test(before.trimEnd())) return false;
   return /\p{L}$/u.test(before);
 }
@@ -219,8 +234,22 @@ class BlockWriter {
     this.buffer += decodeEntities(text);
   }
 
+  get currentHeading(): string {
+    return this.heading;
+  }
+
+  // Keeps raised digits apart from the number before them: "$16.99" and "10^6", not "$1699" and "106".
+  separateRaised(start: Position): void {
+    if (this.written.length !== start.writtenCount) return;
+    const before = start.buffer;
+    const raised = this.buffer.slice(before.length);
+    if (!isDigit(before.at(-1)) || !isDigit(raised[0])) return;
+    const isCents = /^\d{2}$/.test(raised) && PRICE_BEFORE.test(before);
+    this.buffer = `${before}${isCents ? "." : "^"}${raised}`;
+  }
+
   endLine(): void {
-    const line = collapse(this.buffer);
+    const line = collapse(this.buffer).replace(RAISED_CENTS, ".$1");
     this.buffer = "";
     if (!line) return;
     this.lines.push(line);
@@ -297,6 +326,10 @@ class BlockWriter {
     this.inHeading = false;
     this.isContinued = false;
   }
+}
+
+function isDigit(character: string | undefined): boolean {
+  return character !== undefined && character >= "0" && character <= "9";
 }
 
 // Postgres can't store \u0000 in jsonb.

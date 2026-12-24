@@ -24,14 +24,16 @@ const TIMESTAMPS = [
 
 // Only phrases that praise the product. "Up to 10,000 users" is a limit and must survive.
 const COUNT = "\\d[\\d.,]* ?(?:k|m|million|thousand)?\\+?";
+// "Join 5 teams" and "500 reviews per month" are limits. Customer counts are large or rounded.
+const LARGE_COUNT = "(?:\\d{1,3}(?:[.,]\\d{3})+|\\d{3,}|\\d[\\d.,]* ?(?:k|m|million|thousand)\\b|\\d+(?=\\+))\\+?";
 const AUDIENCE =
   "(?:teams|companies|customers|users|developers|businesses|creators|people|professionals|organi[sz]ations|startups|brands|agencies|marketers|freelancers)";
 const COUNTERS = [
   new RegExp(
-    `\\b((?:join|(?<!\\bbe )(?:trusted|used|loved|chosen) by)(?: the)?(?: over| more than)?) ${COUNT}((?: [\\w-]+){0,3} ${AUDIENCE})\\b`,
+    `\\b((?:join|(?<!\\bbe )(?:trusted|used|loved|chosen) by)(?: the)?(?: over| more than)?) ${LARGE_COUNT}((?: [\\w-]+){0,3} ${AUDIENCE})\\b`,
     "gi",
   ),
-  new RegExp(`\\b(based on|from)(?: over| more than)? ${COUNT}( (?:reviews|ratings))\\b`, "gi"),
+  new RegExp(`\\b(based on|from)(?: over| more than)? ${LARGE_COUNT}( (?:reviews|ratings))\\b(?! ?(?:per\\b|/))`, "gi"),
   new RegExp(`(?<![\\d.,]|(?:${CURRENCY_SYMBOL}|\\b${CURRENCY_CODE}) ?)()${COUNT} ?(★)`, "gi"),
 ];
 

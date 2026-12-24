@@ -122,17 +122,23 @@ describe("canonicalize: noise", () => {
 describe("canonicalize: raised numbers", () => {
   it.each([
     ["cents", "<p>$16<sup>.99</sup></p>", "$16.99"],
-    ["cents without a dot", "<p>$16<sup>99</sup></p>", "$1699"],
-    ["cents inside a link", `<a href="#buy">$16<sup>99</sup></a>`, "$1699"],
-    ["cents inside a link, with the currency behind them", `<a href="#buy">16<sup>99</sup> €</a>`, "1699 €"],
-    ["cents inside a link inside the raised part", `<p>$16<sup><a href="#buy">99</a></sup></p>`, "$1699"],
-    ["cents inside a link inside the raised part, with the currency behind them", `<p>16<sup><a href="#buy">99</a></sup> €</p>`, "1699 €"],
+    ["cents without a dot", "<p>$16<sup>99</sup></p>", "$16.99"],
+    ["cents inside a link", `<a href="#buy">$16<sup>99</sup></a>`, "$16.99"],
+    ["cents inside a link, with the currency behind them", `<a href="#buy">16<sup>99</sup> €</a>`, "16.99 €"],
+    ["cents inside a link inside the raised part", `<p>$16<sup><a href="#buy">99</a></sup></p>`, "$16.99"],
+    ["cents inside a link inside the raised part, with the currency behind them", `<p>16<sup><a href="#buy">99</a></sup> €</p>`, "16.99 €"],
     ["a footnote linked the way GitHub does", `<p>$20<sup><a href="#user-content-fn-11">11</a></sup></p>`, "$20"],
     ["cents after a currency code", "<p>16 EUR<sup>99</sup></p>", "16 EUR99"],
     ["an amount raised after a currency code", "<p>CHF<sup>16</sup></p>", "CHF16"],
     ["an amount raised after a currency code, inside a link", `<a href="#buy">CHF<sup>16</sup></a>`, "CHF16"],
     ["a raised currency", "<p><sup>$</sup>16</p>", "$16"],
-    ["an exponent", "<p>10<sup>6</sup> tokens</p>", "106 tokens"],
+    ["an exponent", "<p>10<sup>6</sup> tokens</p>", "10^6 tokens"],
+    ["a footnote after a price with cents", "<p>$19.99<sup>1</sup> / month</p>", "$19.99 / month"],
+    ["a two-digit footnote after a price with cents", "<p>$19.99<sup>11</sup> / month</p>", "$19.99 / month"],
+    ["several footnotes after a price", "<p>$20<sup>1,2</sup></p>", "$20"],
+    ["a footnote after a limit", "<p>10,000<sup>1</sup> requests</p>", "10,000^1 requests"],
+    ["a linked footnote after a limit", `<p>10,000<sup><a href="#note-1">1</a></sup> requests</p>`, "10,000 requests"],
+    ["an ordinal", "<p>1<sup>st</sup> month free</p>", "1st month free"],
     ["a footnote after a word", "<p>Omni Flash<sup>11</sup></p>", "Omni Flash"],
     ["a footnote after a price", "<p>$20<sup>1</sup> per month</p>", "$20 per month"],
     ["a footnote after a price with the currency behind it", "<p>20 €<sup>1</sup> per month</p>", "20 € per month"],
@@ -169,6 +175,34 @@ describe("canonicalize: raised numbers", () => {
       { heading: "Footnote", text: "Taxes apply." },
       { heading: "Pro", text: "Contact us" },
     ]);
+  });
+});
+
+describe("canonicalize: prices only in attributes", () => {
+  const block = (text: string) => ({ heading: "Prices in attributes", text });
+
+  it("keeps both sides of a monthly/yearly switch, next to the plan's name", () => {
+    expect(canonicalize(`<h2>Pro</h2><p><span data-odometer data-monthly="59" data-annually="590">$590</span></p>`)).toEqual([
+      { heading: "Pro", text: "$590" },
+      block("Pro: monthly 59, annually 590"),
+    ]);
+  });
+
+  it.each([
+    ["a price with its currency", `<b data-price-monthly="$1,299.00">x</b>`, "price-monthly $1,299.00"],
+    ["single quotes and no quotes", `<b data-month='18' data-year=14>x</b>`, "month 18, year 14"],
+    ["the same price on two elements", `<b data-month="18">$</b><b data-month="18">14</b>`, "month 18"],
+  ])("reads %s", (_name, html, expected) => {
+    expect(canonicalize(html).at(-1)).toEqual(block(expected));
+  });
+
+  it.each([
+    ["ids", `<b data-price-id="123">x</b>`],
+    ["text", `<b data-price="from">x</b>`],
+    ["other numbers", `<b data-index="4" data-delay="300">x</b>`],
+    ["an attribute that only looks like one", `<b title="see data-price=5">x</b>`],
+  ])("ignores %s", (_name, html) => {
+    expect(canonicalize(html)).toEqual([{ heading: "", text: "x" }]);
   });
 });
 
