@@ -1,6 +1,5 @@
-import { inArray, sql } from "drizzle-orm";
+import { sql } from "drizzle-orm";
 import type { PgDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
-import { sources } from "./schema.ts";
 
 export const CLAIM_LIMIT = 8;
 
@@ -12,7 +11,8 @@ export interface ClaimedSource {
   url: string;
   etag: string | null;
   lastModified: string | null;
-  baselineSnapshotId: number | null;
+  baseline: { contentHash: string; canonVersion: number } | null;
+  hasOpenCandidate: boolean;
 }
 
 // Reserves due pages for one run. SKIP LOCKED passes over rows that another run is reserving right
@@ -30,12 +30,20 @@ export async function claimDueSources(db: Database, limit = CLAIM_LIMIT): Promis
       ORDER BY next_check_at
       LIMIT ${limit}
       FOR UPDATE SKIP LOCKED
+    ), claimed AS (
+      UPDATE sources
+      SET lease_until = now() + interval '10 minutes'
+      FROM due
+      WHERE sources.id = due.id
+      RETURNING sources.id, sources.url, sources.etag, sources.last_modified, sources.baseline_snapshot_id
     )
-    UPDATE sources
-    SET lease_until = now() + interval '10 minutes'
-    FROM due
-    WHERE sources.id = due.id
-    RETURNING sources.id, sources.url, sources.etag, sources.last_modified, sources.baseline_snapshot_id
+    SELECT claimed.id, claimed.url, claimed.etag, claimed.last_modified,
+      baseline.content_hash, baseline.canon_version,
+      EXISTS (
+        SELECT 1 FROM changes WHERE changes.source_id = claimed.id AND changes.state = 'candidate'
+      ) AS has_open_candidate
+    FROM claimed
+    LEFT JOIN snapshots baseline ON baseline.id = claimed.baseline_snapshot_id
   `)) as unknown as { rows: ClaimedRow[] };
 
   return rows.map((row) => ({
@@ -43,7 +51,11 @@ export async function claimDueSources(db: Database, limit = CLAIM_LIMIT): Promis
     url: row.url,
     etag: row.etag,
     lastModified: row.last_modified,
-    baselineSnapshotId: row.baseline_snapshot_id === null ? null : Number(row.baseline_snapshot_id),
+    baseline:
+      row.content_hash === null || row.canon_version === null
+        ? null
+        : { contentHash: row.content_hash, canonVersion: row.canon_version },
+    hasOpenCandidate: row.has_open_candidate,
   }));
 }
 
@@ -53,13 +65,7 @@ interface ClaimedRow {
   url: string;
   etag: string | null;
   last_modified: string | null;
-  baseline_snapshot_id: string | null;
-}
-
-export async function scheduleNextCheck(db: Database, sourceIds: number[]): Promise<void> {
-  if (sourceIds.length === 0) return;
-  await db
-    .update(sources)
-    .set({ nextCheckAt: sql`now() + interval '6 hours'`, leaseUntil: null })
-    .where(inArray(sources.id, sourceIds));
+  content_hash: string | null;
+  canon_version: number | null;
+  has_open_candidate: boolean;
 }

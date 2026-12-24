@@ -9,7 +9,8 @@
     "test": "vitest run --passWithNoTests"
   },
   "dependencies": {
-    "@verishift/core": "workspace:*"
+    "@verishift/core": "workspace:*",
+    "@verishift/db": "workspace:*"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "catalog:",

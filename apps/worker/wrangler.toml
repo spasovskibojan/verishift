@@ -1,14 +1,26 @@
 name = "verishift-worker"
 main = "src/index.ts"
 compatibility_date = "2026-12-15"
+# Only the cron starts this Worker. Nobody can call it from the internet.
+workers_dev = false
+preview_urls = false
 
 [triggers]
-crons = ["*/15 * * * *"]
+crons = ["*/30 * * * *"]
 
 [observability]
 enabled = true
 
-# Raw HTML of the source pages. The id is a local placeholder until the first deploy (W1-D4-T3).
+# HTML of the source pages. The id is a local placeholder until the first deploy.
 [[kv_namespaces]]
 binding = "RAW"
 id = "local-placeholder"
+
+# One object per page. It stores nothing itself.
+[[durable_objects.bindings]]
+name = "CHECKER"
+class_name = "Checker"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Checker"]

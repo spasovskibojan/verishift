@@ -1,19 +1,30 @@
-import { fetchPage } from "@verishift/core";
-import { putRaw } from "./raw.ts";
+import { DurableObject } from "cloudflare:workers";
+import { type ClaimedSource, connect } from "@verishift/db";
+import { type CheckResult, checkSource } from "./check.ts";
+import { runTick } from "./tick.ts";
 
 interface Env {
+  DATABASE_URL: string;
   RAW: KVNamespace;
+  CHECKER: DurableObjectNamespace<Checker>;
 }
 
-// Temporary: stores one sample page to prove fetch and storage. W1-D4-T2 replaces it with the real tick.
-const SAMPLE = { sourceId: 0, url: "https://replicate.com/pricing" };
+const CHECK_CRON = "*/30 * * * *";
+
+// Runs one page check. A normal Worker call is stopped at 10 ms of CPU on the free plan, and a page needs up to 90.
+export class Checker extends DurableObject<Env> {
+  check(source: ClaimedSource): Promise<CheckResult> {
+    return checkSource(source, { db: connect(this.env.DATABASE_URL), raw: this.env.RAW, fetch });
+  }
+}
 
 export default {
-  async scheduled(_controller, env) {
-    const page = await fetchPage(SAMPLE.url, { fetch });
-    if (page.status !== "ok") throw new Error(`Sample page not stored: ${JSON.stringify(page)}`);
+  async scheduled({ cron }, env) {
+    if (cron !== CHECK_CRON) throw new Error(`Unknown cron: ${cron}`);
 
-    const key = await putRaw(env.RAW, { sourceId: SAMPLE.sourceId, fetchedAt: new Date(), html: page.html });
-    console.log(`Stored ${key} (${page.html.length} chars)`);
+    await runTick(connect(env.DATABASE_URL), async (source) => {
+      const id = env.CHECKER.idFromName(String(source.id));
+      return env.CHECKER.get(id, { locationHint: "weur" }).check(source);
+    });
   },
 } satisfies ExportedHandler<Env>;

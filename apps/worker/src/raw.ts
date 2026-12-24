@@ -4,9 +4,17 @@ export interface RawPage {
   html: string;
 }
 
-// Stored without gzip: compressing takes 1-41 ms of CPU per page and a free tick has 10 ms.
+// Stored without gzip: 1 GB holds about 1,400 full pages, and only new versions are written.
 export async function putRaw(kv: KVNamespace, { sourceId, fetchedAt, html }: RawPage): Promise<string> {
   const key = `raw/${sourceId}/${fetchedAt.toISOString()}.html`;
   await kv.put(key, html);
   return key;
+}
+
+// The versions are already saved, so a page that can't be deleted only takes up space.
+export async function deleteRaw(kv: KVNamespace, keys: string[]): Promise<void> {
+  const results = await Promise.allSettled(keys.map((key) => kv.delete(key)));
+  results.forEach((result, index) => {
+    if (result.status === "rejected") console.warn(`Raw page not deleted: ${keys[index]}: ${result.reason}`);
+  });
 }

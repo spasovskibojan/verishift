@@ -92,9 +92,11 @@ A Durable Object on the free plan gets far more than 10 ms. This is observed beh
 **Decision (24 Dec 2026):** the cron calls one Durable Object per page (`locationHint: "weur"`). A normal call and `SELF` are out. A check that crashes counts as a failure of that page. If Cloudflare starts enforcing 10 ms here, the check moves to another runtime; `packages/core` has no Cloudflare code.
 
 ## Consequences for the plan
-- R2 needs a card (confirmed in the dashboard) → KV: raw HTML goes to KV only when `content_hash` is new (≤ 1,000 writes/day, 1 GB total). The Worker stores it without gzip: on 22 Dec, in local workerd, gzip took 1–41 ms per page and a tick has 10 ms. Pages average 750 KB, so 1 GB holds about 1,400. The Wayback backfill stops at ~900 KV writes/day. D1, Neon, B2 and GitHub were considered and rejected on 21 Dec (second database, shared space, extra vendor, public content).
+- R2 needs a card (confirmed in the dashboard) → KV: raw HTML goes to KV only when `content_hash` is new (≤ 1,000 writes/day, 1 GB total), without gzip.
+- Storage rule: Postgres keeps the clean text of every version. KV keeps the full HTML of the latest two versions per page, plus the baseline and any open candidate. Pages average 750 KB, so 1 GB holds about 1,400. The Wayback backfill stops at ~900 KV writes/day. D1, Neon, B2 and GitHub were considered and rejected on 21 Dec (second database, shared space, extra vendor, public content).
 - Pages up to 4 MB are read (2 MB until 24 Dec; Zapier is at 1.85 MB).
-- `CLAIM_LIMIT` is 8, one Durable Object per page; a subrequest counter (fetches + redirect hops + Neon HTTP queries) stops new work at ≤ 45.
+- `CLAIM_LIMIT` is 8, one Durable Object per page; one check needs at most 12 subrequests (6 fetches with redirects, 2 Neon calls, 1 KV write, up to 3 KV deletes), far below 50.
+- The cron runs every 30 min: it claims the due pages, awaits one Durable Object call per page and saves all unchanged and all failed pages in one query each. That allows 384 checks a day; 30 pages need 120. A 15-min cron would double the time Neon is awake.
 - Separate Neon projects for dev and prod (each gets 100 CU-h), autoscaling capped at 0.25 CU.
 - The site refreshes only after a confirmed change. A 15-minute timer (`revalidate = 900`) can keep Neon awake long enough to use up 100 CU-h. Health responses are cached for 15 min.
 - Resend sends only to your own address until a domain exists; subscriber email needs another sender.

@@ -1,0 +1,54 @@
+import { sql } from "drizzle-orm";
+import type { Database } from "./lease.ts";
+
+export interface UnchangedSource {
+  id: number;
+  etag: string | null;
+  lastModified: string | null;
+}
+
+export interface FailedSource {
+  id: number;
+  reason: string;
+}
+
+// One query for all pages of a run, however many there are.
+export async function saveUnchanged(db: Database, unchanged: UnchangedSource[]): Promise<void> {
+  if (unchanged.length === 0) return;
+  await db.execute(sql`
+    WITH checked AS (
+      SELECT * FROM jsonb_to_recordset(${JSON.stringify(unchanged)}::jsonb)
+        AS source(id bigint, etag text, "lastModified" text)
+    ), updated AS (
+      UPDATE sources
+      SET etag = checked.etag,
+        last_modified = checked."lastModified",
+        next_check_at = now() + interval '6 hours',
+        lease_until = NULL,
+        fail_count = 0,
+        status = 'active',
+        status_reason = NULL
+      FROM checked
+      WHERE sources.id = checked.id
+      RETURNING sources.baseline_snapshot_id
+    )
+    UPDATE snapshots
+    SET last_seen_at = now()
+    FROM updated
+    WHERE snapshots.id = updated.baseline_snapshot_id
+  `);
+}
+
+// Moves failed pages to the back of the queue. Otherwise they stay the oldest due rows and block the others.
+export async function saveFailures(db: Database, failed: FailedSource[]): Promise<void> {
+  if (failed.length === 0) return;
+  await db.execute(sql`
+    UPDATE sources
+    SET fail_count = fail_count + 1,
+      status_reason = failed.reason,
+      next_check_at = now() + interval '6 hours',
+      lease_until = NULL
+    FROM jsonb_to_recordset(${JSON.stringify(failed)}::jsonb) AS failed(id bigint, reason text)
+    WHERE sources.id = failed.id
+  `);
+}

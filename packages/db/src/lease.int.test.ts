@@ -1,106 +1,70 @@
-import { existsSync, readFileSync } from "node:fs";
-import { parseEnv } from "node:util";
-import { neon, Pool } from "@neondatabase/serverless";
-import { eq, inArray, sql } from "drizzle-orm";
-import { drizzle as drizzleHttp } from "drizzle-orm/neon-http";
-import { drizzle as drizzlePool } from "drizzle-orm/neon-serverless";
+import { Pool } from "@neondatabase/serverless";
+import { drizzle } from "drizzle-orm/neon-serverless";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { claimDueSources, type Database, scheduleNextCheck } from "./lease.ts";
-import { companies, sources } from "./schema.ts";
+import { claimDueSources } from "./lease.ts";
+import { changes } from "./schema.ts";
+import { saveVersion } from "./snapshots.ts";
+import { devUrl, type NewSource, TestCompany } from "./testing/dev-database.ts";
 
-// Read from the dev file only, so a URL left in the shell can't point the test at prod.
-const envFile = new URL("../.env.local", import.meta.url);
-const url = existsSync(envFile) ? parseEnv(readFileSync(envFile, "utf8")).DATABASE_URL_UNPOOLED : undefined;
+const inMinutes = (minutes: number) => new Date(Date.now() + minutes * 60_000);
+const sorted = (ids: number[]) => [...ids].sort((a, b) => a - b);
 
-type NewSource = Partial<typeof sources.$inferInsert>;
-
-describe.skipIf(!url)("claimDueSources on Neon dev", { timeout: 60_000 }, () => {
-  const run = `lease-test-${crypto.randomUUID()}`;
-  const db = drizzleHttp(neon(url ?? "postgresql://skipped:skipped@localhost/skipped"));
+describe.skipIf(!devUrl)("claimDueSources on Neon dev", { timeout: 60_000 }, () => {
+  const company = new TestCompany();
+  const { db } = company;
   let pool: Pool;
-  let companyId: number;
-
-  // Far in the past, so these rows are always claimed before the real sources.
-  const longAgo = (minute: number) => new Date(Date.UTC(2000, 0, 1, 0, minute));
-
-  const addSources = async (rows: NewSource[], database: Database = db) => {
-    const added = await database
-      .insert(sources)
-      .values(
-        rows.map((row, index) => {
-          const address = `https://${run}.example/${crypto.randomUUID()}`;
-          return { companyId, url: address, normalizedUrl: address, kind: "pricing" as const, nextCheckAt: longAgo(index), ...row };
-        }),
-      )
-      .returning({ id: sources.id });
-    return added.map(({ id }) => id);
-  };
-
-  const removeSources = () => db.delete(sources).where(eq(sources.companyId, companyId));
 
   beforeAll(async () => {
-    pool = new Pool({ connectionString: url });
-    const [company] = await db
-      .insert(companies)
-      .values({ slug: run, name: run, website: "https://example.com", isHidden: true })
-      .returning({ id: companies.id });
-    companyId = company!.id;
+    pool = new Pool({ connectionString: devUrl });
+    await company.create();
   }, 60_000);
-
-  beforeEach(removeSources);
-
+  beforeEach(() => company.removeSources());
   afterAll(async () => {
     await pool.end();
-    if (companyId === undefined) return;
-    await removeSources();
-    await db.delete(companies).where(eq(companies.id, companyId));
+    await company.remove();
   }, 60_000);
 
   // Exactly as many rows as all claims take together, so no real source is claimed.
   it("gives five parallel claims 20 different sources", async () => {
-    const ids = await addSources(Array.from({ length: 20 }, () => ({})));
+    const ids = await company.addSources(Array.from({ length: 20 }, () => ({})));
     const claims = await Promise.all(Array.from({ length: 5 }, () => claimDueSources(db, 4)));
-    const claimed = claims.flat().map(({ id }) => id);
 
     expect(claims.map((claim) => claim.length)).toEqual([4, 4, 4, 4, 4]);
-    expect(claimed.sort((a, b) => a - b)).toEqual(ids.sort((a, b) => a - b));
+    expect(sorted(claims.flat().map(({ id }) => id))).toEqual(sorted(ids));
   });
 
   it("doesn't wait for a claim that is still open", async () => {
-    const ids = await addSources(Array.from({ length: 8 }, () => ({})));
+    const ids = await company.addSources(Array.from({ length: 8 }, () => ({})));
     const client = await pool.connect();
     try {
       await client.query("BEGIN");
-      const first = await claimDueSources(drizzlePool(client), 4);
+      const first = await claimDueSources(drizzle(client), 4);
       const second = await Promise.race([
         claimDueSources(db, 4),
         new Promise<never>((_, reject) => setTimeout(() => reject(new Error("The second claim waited")), 5_000)),
       ]);
 
-      expect(first.map(({ id }) => id).sort((a, b) => a - b)).toEqual(ids.slice(0, 4));
-      expect(second.map(({ id }) => id).sort((a, b) => a - b)).toEqual(ids.slice(4));
+      expect(sorted(first.map(({ id }) => id))).toEqual(ids.slice(0, 4));
+      expect(sorted(second.map(({ id }) => id))).toEqual(ids.slice(4));
     } finally {
       await client.query("ROLLBACK");
       client.release();
     }
   });
 
-  // These claim every due source, so the transaction is always rolled back.
-  const claimAllAndRollBack = async (rows: NewSource[]) => {
+  // Claims every due source, so the transaction is always rolled back.
+  const isClaimed = async (row: NewSource) => {
     const client = await pool.connect();
     try {
       await client.query("BEGIN");
-      const tx = drizzlePool(client);
-      const ids = await addSources(rows, tx);
-      const claimed = new Set((await claimDueSources(tx, 10_000)).map(({ id }) => id));
-      return ids.map((id) => claimed.has(id));
+      const tx = drizzle(client);
+      const [id] = await company.addSources([row], tx);
+      return (await claimDueSources(tx, 10_000)).some((source) => source.id === id);
     } finally {
       await client.query("ROLLBACK");
       client.release();
     }
   };
-
-  const inMinutes = (minutes: number) => new Date(Date.now() + minutes * 60_000);
 
   it.each<[string, boolean, NewSource]>([
     ["a due source", true, {}],
@@ -112,36 +76,43 @@ describe.skipIf(!url)("claimDueSources on Neon dev", { timeout: 60_000 }, () => 
     ["a blocked source, once it is due again", true, { status: "blocked" }],
     ["a changelog", false, { kind: "changelog" }],
   ])("%s: claimed = %s", async (_name, expected, row) => {
-    expect(await claimAllAndRollBack([row])).toEqual([expected]);
+    expect(await isClaimed(row)).toBe(expected);
   });
 
-  it("returns what a check needs", async () => {
-    const [id] = await addSources([{ etag: '"abc"', lastModified: "Tue, 22 Dec 2026 10:00:00 GMT" }]);
+  it("returns a new source without a baseline", async () => {
+    const [id] = await company.addSources([{}]);
     expect(await claimDueSources(db, 1)).toEqual([
-      {
-        id,
-        url: expect.stringContaining(run),
-        etag: '"abc"',
-        lastModified: "Tue, 22 Dec 2026 10:00:00 GMT",
-        baselineSnapshotId: null,
-      },
+      { id, url: expect.stringContaining(company.name), etag: null, lastModified: null, baseline: null, hasOpenCandidate: false },
     ]);
   });
 
-  it("schedules the next check in 6 hours and frees the sources", async () => {
-    const ids = await addSources([{ leaseUntil: inMinutes(5) }, { leaseUntil: inMinutes(5) }]);
-    await scheduleNextCheck(db, ids);
+  it("returns the baseline and says whether a candidate is open", async () => {
+    const [id] = await company.addSources([{}]);
+    const version = { sourceId: id!, canonVersion: 3, contentHash: "a", blocks: [], blockHashes: [], rawKey: null };
+    await saveVersion(db, { ...version, etag: '"a"', lastModified: "Tue, 22 Dec 2026 10:00:00 GMT" });
+    const claimAgain = async () => {
+      const client = await pool.connect();
+      try {
+        await client.query("BEGIN");
+        await client.query("UPDATE sources SET next_check_at = '2000-01-01' WHERE id = $1", [id]);
+        return (await claimDueSources(drizzle(client), 1))[0];
+      } finally {
+        await client.query("ROLLBACK");
+        client.release();
+      }
+    };
 
-    const rows = await db
-      .select({
-        lease: sources.leaseUntil,
-        minutes: sql<number>`round(extract(epoch FROM ${sources.nextCheckAt} - now()) / 60)::int`,
-      })
-      .from(sources)
-      .where(inArray(sources.id, ids));
-    expect(rows).toEqual([
-      { lease: null, minutes: 360 },
-      { lease: null, minutes: 360 },
-    ]);
+    expect(await claimAgain()).toMatchObject({
+      id,
+      etag: '"a"',
+      lastModified: "Tue, 22 Dec 2026 10:00:00 GMT",
+      baseline: { contentHash: "a", canonVersion: 3 },
+      hasOpenCandidate: false,
+    });
+
+    const { rows } = await db.execute<{ id: string }>(`SELECT id FROM snapshots WHERE source_id = ${id}`);
+    const snapshotId = Number(rows[0]!.id);
+    await db.insert(changes).values({ sourceId: id!, prevSnapshotId: snapshotId, newSnapshotId: snapshotId, changedBlocks: [] });
+    expect(await claimAgain()).toMatchObject({ hasOpenCandidate: true });
   });
 });

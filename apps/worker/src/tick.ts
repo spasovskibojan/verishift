@@ -1,0 +1,74 @@
+import {
+  type ClaimedSource,
+  claimDueSources,
+  type FailedSource,
+  finishRun,
+  type HttpDatabase,
+  type RunSummary,
+  saveFailures,
+  saveUnchanged,
+  startRun,
+  type UnchangedSource,
+} from "@verishift/db";
+import type { CheckResult } from "./check.ts";
+
+export type CheckFn = (source: ClaimedSource) => Promise<CheckResult>;
+
+const MAX_ERROR_LENGTH = 1_000;
+
+// One run: claims the due pages, checks each one on its own and saves what the checks found.
+export async function runTick(db: HttpDatabase, check: CheckFn): Promise<void> {
+  const runId = await startRun(db);
+  const summary: RunSummary = { claimed: 0, fetched: 0, changed: 0, failed: 0, subrequests: 0, error: null };
+
+  try {
+    const claimed = await claimDueSources(db);
+    summary.claimed = claimed.length;
+    await saveResults(db, claimed, await Promise.allSettled(claimed.map(check)), summary);
+  } catch (error) {
+    await finishRun(db, runId, "failed", { ...summary, error: messageOf(error) });
+    throw error;
+  }
+  await finishRun(db, runId, "succeeded", summary);
+}
+
+async function saveResults(
+  db: HttpDatabase,
+  claimed: ClaimedSource[],
+  results: PromiseSettledResult<CheckResult>[],
+  summary: RunSummary,
+): Promise<void> {
+  const unchanged: UnchangedSource[] = [];
+  const failed: FailedSource[] = [];
+  const crashes: string[] = [];
+
+  results.forEach((result, index) => {
+    const { id } = claimed[index]!;
+    if (result.status === "rejected") {
+      failed.push({ id, reason: "crashed" });
+      crashes.push(`Source ${id}: ${messageOf(result.reason)}`);
+      console.error(`Source ${id} crashed: ${messageOf(result.reason)}`);
+      return;
+    }
+
+    const check = result.value;
+    console.log(JSON.stringify({ source: id, status: check.status, reason: "reason" in check ? check.reason : undefined }));
+    summary.subrequests += check.subrequests;
+    if (check.status === "failed") {
+      failed.push({ id, reason: check.reason });
+      if (check.isFetched) summary.fetched++;
+      return;
+    }
+    summary.fetched++;
+    if (check.status === "unchanged") unchanged.push({ id, etag: check.etag, lastModified: check.lastModified });
+    if (check.status === "changed") summary.changed++;
+  });
+
+  summary.failed = failed.length;
+  if (crashes.length > 0) summary.error = crashes.join("\n").slice(0, MAX_ERROR_LENGTH);
+  await Promise.all([saveUnchanged(db, unchanged), saveFailures(db, failed)]);
+}
+
+function messageOf(error: unknown): string {
+  return (error instanceof Error ? error.message : String(error)).slice(0, MAX_ERROR_LENGTH);
+}

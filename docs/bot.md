@@ -24,7 +24,7 @@ We read your robots.txt and terms before we add a page. If they ask bots to stay
 
 ## What we store
 
-- **The page's HTML**, so we can check that a change was real. It stays private and is never republished.
-- **The text that changed**, with the time we saw it. Only this is shown publicly, with a link to your page.
+- **The text of every version we saw**, so we can compare them. Only the parts that changed are shown publicly, with the time and a link to your page.
+- **The full HTML of the latest two or three versions**, so we can check that a change was real. It stays private and is never republished.
 
 We don't collect personal data from your site.

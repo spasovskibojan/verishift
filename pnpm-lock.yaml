@@ -219,6 +219,9 @@ importers:
       '@verishift/core':
         specifier: workspace:*
         version: link:../../packages/core
+      '@verishift/db':
+        specifier: workspace:*
+        version: link:../../packages/db
     devDependencies:
       '@cloudflare/workers-types':
         specifier: 'catalog:'

@@ -1,0 +1,70 @@
+import type { ClaimedSource, HttpDatabase } from "@verishift/db";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { CheckResult } from "./check.ts";
+import { runTick } from "./tick.ts";
+
+const store = vi.hoisted(() => ({
+  startRun: vi.fn(),
+  claimDueSources: vi.fn(),
+  saveUnchanged: vi.fn(),
+  saveFailures: vi.fn(),
+  finishRun: vi.fn(),
+}));
+vi.mock("@verishift/db", () => store);
+
+const db = {} as HttpDatabase;
+const claim = (ids: number[]) => store.claimDueSources.mockResolvedValue(ids.map((id) => ({ id }) as ClaimedSource));
+
+beforeEach(() => {
+  vi.resetAllMocks();
+  for (const method of ["log", "error"] as const) vi.spyOn(console, method).mockImplementation(() => {});
+  store.startRun.mockResolvedValue(5);
+});
+
+describe("runTick", () => {
+  it("saves every kind of result, also when one check crashes", async () => {
+    claim([1, 2, 3, 4, 5, 6]);
+    const results: Record<number, CheckResult> = {
+      1: { status: "unchanged", etag: '"a"', lastModified: null, subrequests: 1 },
+      2: { status: "baseline", subrequests: 4 },
+      3: { status: "changed", subrequests: 5 },
+      4: { status: "failed", reason: "no_prices", isFetched: true, subrequests: 1 },
+      5: { status: "failed", reason: "timeout", isFetched: false, subrequests: 1 },
+    };
+    await runTick(db, async ({ id }) => {
+      if (id === 6) throw new Error("Durable Object exceeded its CPU time limit");
+      return results[id]!;
+    });
+
+    expect(store.saveUnchanged).toHaveBeenCalledExactlyOnceWith(db, [{ id: 1, etag: '"a"', lastModified: null }]);
+    expect(store.saveFailures).toHaveBeenCalledExactlyOnceWith(db, [
+      { id: 4, reason: "no_prices" },
+      { id: 5, reason: "timeout" },
+      { id: 6, reason: "crashed" },
+    ]);
+    expect(store.finishRun).toHaveBeenCalledExactlyOnceWith(db, 5, "succeeded", {
+      claimed: 6,
+      fetched: 4,
+      changed: 1,
+      failed: 3,
+      subrequests: 12,
+      error: "Source 6: Durable Object exceeded its CPU time limit",
+    });
+  });
+
+  it("closes the run when nothing is due", async () => {
+    claim([]);
+    await runTick(db, vi.fn());
+    expect(store.finishRun).toHaveBeenCalledExactlyOnceWith(db, 5, "succeeded", expect.objectContaining({ claimed: 0, error: null }));
+  });
+
+  it.each([
+    ["the claim fails", () => store.claimDueSources.mockRejectedValue(new Error("Neon is down"))],
+    ["the results can't be saved", () => { claim([1]); store.saveUnchanged.mockRejectedValue(new Error("Neon is down")); }],
+  ])("marks the run as failed and reports the error when %s", async (_name, arrange) => {
+    arrange();
+    const check = async (): Promise<CheckResult> => ({ status: "unchanged", etag: null, lastModified: null, subrequests: 1 });
+    await expect(runTick(db, check)).rejects.toThrow("Neon is down");
+    expect(store.finishRun).toHaveBeenCalledExactlyOnceWith(db, 5, "failed", expect.objectContaining({ error: "Neon is down" }));
+  });
+});
