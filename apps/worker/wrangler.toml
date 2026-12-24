@@ -11,10 +11,10 @@ crons = ["*/30 * * * *"]
 [observability]
 enabled = true
 
-# HTML of the source pages. The id is a local placeholder until the first deploy.
+# HTML of the source pages. `wrangler dev` keeps its own local copy.
 [[kv_namespaces]]
 binding = "RAW"
-id = "local-placeholder"
+id = "317685ecec7f4e4bb29aab643a5a5113"
 
 # One object per page. It stores nothing itself.
 [[durable_objects.bindings]]
