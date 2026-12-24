@@ -67,4 +67,15 @@ describe("runTick", () => {
     await expect(runTick(db, check)).rejects.toThrow("Neon is down");
     expect(store.finishRun).toHaveBeenCalledExactlyOnceWith(db, 5, "failed", expect.objectContaining({ error: "Neon is down" }));
   });
+
+  // Drizzle puts the whole query in the message and the reason in the cause.
+  it("records why a query failed, not only the query", async () => {
+    const query = `Failed query: ${"x".repeat(2_000)}`;
+    store.claimDueSources.mockRejectedValue(new Error(query, { cause: new Error("Compute time quota exceeded") }));
+    await expect(runTick(db, vi.fn())).rejects.toThrow("Failed query");
+
+    const { error } = store.finishRun.mock.calls[0]![3];
+    expect(error).toMatch(/^Compute time quota exceeded: Failed query/);
+    expect(error).toHaveLength(1_000);
+  });
 });

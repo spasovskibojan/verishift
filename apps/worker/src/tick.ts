@@ -70,5 +70,7 @@ async function saveResults(
 }
 
 function messageOf(error: unknown): string {
-  return (error instanceof Error ? error.message : String(error)).slice(0, MAX_ERROR_LENGTH);
+  if (!(error instanceof Error)) return String(error).slice(0, MAX_ERROR_LENGTH);
+  const cause = error.cause instanceof Error ? `${error.cause.message}: ` : "";
+  return `${cause}${error.message}`.slice(0, MAX_ERROR_LENGTH);
 }
