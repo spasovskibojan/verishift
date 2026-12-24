@@ -101,6 +101,7 @@ Four cron ticks on Workers Free, one first check for each of the 30 pages. `cpuT
 
 - Nothing was stopped: all 34 invocations ended with `ok`. All 30 sites answered the Worker and have a baseline.
 - **Risk:** the cron tick has a 10 ms limit and two of four ticks were over it (12 and 20 ms). If a tick is stopped, its pages are free again after the 10-minute lease and the next tick closes its `runs` row as failed. **Decision (24 Dec 2026):** the tick runs in its own Durable Object (`Ticker`), and the cron only calls it.
+- After the move to `Ticker` (16:00 tick, nothing due): the cron used under 1 ms and `Ticker` 20 ms, both `ok`.
 - These are first checks, which also store the page. Unchanged pages are not measured in production yet.
 - The log stream doesn't name the page of a check or its location, so CPU of the largest pages and the location are still open.
 
@@ -123,7 +124,6 @@ Four cron ticks on Workers Free, one first check for each of the 30 pages. `cpuT
 |---|---|---|
 | KV storage under 70% of 1 GB; if not, move raw pages to R2 (card) or D1 | Maintainer | weekly from week 2, and before the Wayback backfill |
 | Location of the checks and CPU of the largest pages (needs a log line with both) | Maintainer | at the next deploy |
-| CPU of the cron after the tick moved to `Ticker` | Maintainer | at the next deploy |
 | Cron ticks stopped for CPU (`exceededCpu`) | Maintainer | weekly |
 
 ## Approved libraries
