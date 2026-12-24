@@ -91,6 +91,19 @@ A Durable Object on the free plan gets far more than 10 ms. This is observed beh
 
 **Decision (24 Dec 2026):** the cron calls one Durable Object per page (`locationHint: "weur"`). A normal call and `SELF` are out. A check that crashes counts as a failure of that page. If Cloudflare starts enforcing 10 ms here, the check moves to another runtime; `packages/core` has no Cloudflare code.
 
+## Measured: first production runs (24 Dec 2026)
+Four cron ticks on Workers Free, one first check for each of the 30 pages. `cpuTime` in ms, from `wrangler tail`.
+
+| Part | Runs | Min | Median | p95 | Max |
+|---|---|---|---|---|---|
+| Page check (Durable Object) | 30 | 22 | 38 | 67 | 71 |
+| Cron tick | 4 | 9 | 10–12 | – | 20 |
+
+- Nothing was stopped: all 34 invocations ended with `ok`. All 30 sites answered the Worker and have a baseline.
+- **Risk:** the cron tick has a 10 ms limit and two of four ticks were over it (12 and 20 ms). If a tick is stopped, its pages are free again after the 10-minute lease and the next tick closes its `runs` row as failed. If ticks are ever stopped, the tick's own work moves into a Durable Object too.
+- These are first checks, which also store the page. Unchanged pages are not measured in production yet.
+- The log stream doesn't name the page of a check or its location, so CPU of the largest pages and the location are still open.
+
 ## Consequences for the plan
 - R2 needs a card (confirmed in the dashboard) → KV: raw HTML goes to KV only when `content_hash` is new (≤ 1,000 writes/day, 1 GB total), without gzip.
 - Storage rule: Postgres keeps the clean text of every version. KV keeps the full HTML of the latest two versions per page, plus the baseline and any open candidate. Pages average 750 KB, so 1 GB holds about 1,400. The Wayback backfill stops at ~900 KV writes/day. D1, Neon, B2 and GitHub were considered and rejected on 21 Dec (second database, shared space, extra vendor, public content).
@@ -109,7 +122,8 @@ A Durable Object on the free plan gets far more than 10 ms. This is observed beh
 | Check | Owner | When |
 |---|---|---|
 | KV storage under 70% of 1 GB; if not, move raw pages to R2 (card) or D1 | Maintainer | weekly from week 2, and before the Wayback backfill |
-| CPU p95 per page in production | Maintainer | at the first production deploy |
+| Location of the checks and CPU of the largest pages (needs a log line with both) | Maintainer | at the next deploy |
+| Cron ticks stopped for CPU (`exceededCpu`) | Maintainer | weekly |
 
 ## Approved libraries
 Approved on 2026-12-21. Versions checked on npm the same day. Pin exact versions (`save-exact`). Install each package only when a task needs it, and re-check its version then.
