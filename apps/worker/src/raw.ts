@@ -11,6 +11,10 @@ export async function putRaw(kv: KVNamespace, { sourceId, fetchedAt, html }: Raw
   return key;
 }
 
+export function getRaw(kv: KVNamespace, key: string): Promise<string | null> {
+  return kv.get(key);
+}
+
 // The versions are already saved, so a page that can't be deleted only takes up space.
 export async function deleteRaw(kv: KVNamespace, keys: string[]): Promise<void> {
   const results = await Promise.allSettled(keys.map((key) => kv.delete(key)));

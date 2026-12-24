@@ -108,8 +108,10 @@ Four cron ticks on Workers Free, one first check for each of the 30 pages. `cpuT
 ## Consequences for the plan
 - R2 needs a card (confirmed in the dashboard) → KV: raw HTML goes to KV only when `content_hash` is new (≤ 1,000 writes/day, 1 GB total), without gzip.
 - Storage rule: Postgres keeps the clean text of every version. KV keeps the full HTML of the latest two versions per page, plus the baseline and any open candidate. Pages average 750 KB, so 1 GB holds about 1,400. The Wayback backfill stops at ~900 KV writes/day. D1, Neon, B2 and GitHub were considered and rejected on 21 Dec (second database, shared space, extra vendor, public content).
+- Cleaner updates: when `CANON_VERSION` goes up, the next check cleans the baseline's stored HTML again and makes that the baseline, without a change row. So an update never looks like a change, and a real change is still found. Rolling back works the same way.
+- A crashed check doesn't raise `fail_count`, and a run with crashes and no page checked is saved as `failed`.
 - Pages up to 4 MB are read (2 MB until 24 Dec; Zapier is at 1.85 MB).
-- `CLAIM_LIMIT` is 8, one Durable Object per page; one check needs at most 12 subrequests (6 fetches with redirects, 2 Neon calls, 1 KV write, up to 3 KV deletes), far below 50.
+- `CLAIM_LIMIT` is 8, one Durable Object per page; one check needs at most 14 subrequests (6 fetches with redirects, 2 Neon calls, 1 KV write, up to 3 KV deletes, and 2 more after a cleaner update), far below 50.
 - The cron runs every 30 min and starts one tick: it claims the due pages, awaits one Durable Object call per page and saves all unchanged and all failed pages in one query each. That allows 384 checks a day; 30 pages need 120. A 15-min cron would double the time Neon is awake.
 - Separate Neon projects for dev and prod (each gets 100 CU-h), autoscaling capped at 0.25 CU.
 - The site refreshes only after a confirmed change. A 15-minute timer (`revalidate = 900`) can keep Neon awake long enough to use up 100 CU-h. Health responses are cached for 15 min.

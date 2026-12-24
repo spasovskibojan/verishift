@@ -88,7 +88,7 @@ describe.skipIf(!devUrl)("claimDueSources on Neon dev", { timeout: 60_000 }, () 
 
   it("returns the baseline and says whether a candidate is open", async () => {
     const [id] = await company.addSources([{}]);
-    const version = { sourceId: id!, canonVersion: 3, contentHash: "a", blocks: [], blockHashes: [], rawKey: null };
+    const version = { sourceId: id!, canonVersion: 3, contentHash: "a", blocks: [], blockHashes: [], rawKey: "raw/a" };
     await saveVersion(db, { ...version, etag: '"a"', lastModified: "Tue, 22 Dec 2026 10:00:00 GMT" });
     const claimAgain = async () => {
       const client = await pool.connect();
@@ -106,7 +106,7 @@ describe.skipIf(!devUrl)("claimDueSources on Neon dev", { timeout: 60_000 }, () 
       id,
       etag: '"a"',
       lastModified: "Tue, 22 Dec 2026 10:00:00 GMT",
-      baseline: { contentHash: "a", canonVersion: 3 },
+      baseline: { id: expect.any(Number), contentHash: "a", canonVersion: 3, rawKey: "raw/a" },
       hasOpenCandidate: false,
     });
 

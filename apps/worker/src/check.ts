@@ -7,8 +7,18 @@ import {
   fetchPage,
   fingerprint,
 } from "@verishift/core";
-import { type ClaimedSource, type HttpDatabase, hasRawPage, saveVersion } from "@verishift/db";
-import { deleteRaw, putRaw } from "./raw.ts";
+import {
+  type Baseline,
+  type ClaimedSource,
+  type HttpDatabase,
+  hasRawPage,
+  replaceBaseline,
+  saveVersion,
+} from "@verishift/db";
+import { deleteRaw, getRaw, putRaw } from "./raw.ts";
+
+// One KV read and one database call.
+const RECLEAN_CALLS = 2;
 
 export interface CheckDependencies {
   db: HttpDatabase;
@@ -30,7 +40,7 @@ export async function checkSource(source: ClaimedSource, { db, raw, fetch }: Che
   const canUseValidators = !source.hasOpenCandidate && source.baseline?.canonVersion === CANON_VERSION;
   const validators = canUseValidators ? { etag: source.etag, lastModified: source.lastModified } : {};
   const page = await fetchPage(source.url, { fetch, ...validators });
-  const { subrequests } = page;
+  let { subrequests } = page;
 
   if (page.status === "not_modified") {
     return { status: "unchanged", etag: source.etag, lastModified: source.lastModified, subrequests };
@@ -43,7 +53,12 @@ export async function checkSource(source: ClaimedSource, { db, raw, fetch }: Che
 
   const { contentHash, blockHashes } = await fingerprint(blocks);
   const { etag, lastModified } = page;
-  if (source.baseline?.canonVersion === CANON_VERSION && source.baseline.contentHash === contentHash) {
+  let baselineHash = source.baseline?.contentHash;
+  if (source.baseline && source.baseline.canonVersion !== CANON_VERSION) {
+    baselineHash = await recleanBaseline(source.id, source.baseline, { db, raw });
+    subrequests += RECLEAN_CALLS;
+  }
+  if (baselineHash === contentHash) {
     return { status: "unchanged", etag, lastModified, subrequests };
   }
 
@@ -55,6 +70,28 @@ export async function checkSource(source: ClaimedSource, { db, raw, fetch }: Che
 
   const storageCalls = 2 + (isStored ? 0 : 1) + staleKeys.length;
   return { status: source.baseline ? "changed" : "baseline", subrequests: subrequests + storageCalls };
+}
+
+// After a cleaner update the old and the new text can't be compared. Without this step every page would look changed.
+async function recleanBaseline(
+  sourceId: number,
+  baseline: Baseline,
+  { db, raw }: Pick<CheckDependencies, "db" | "raw">,
+): Promise<string> {
+  const html = baseline.rawKey && (await getRaw(raw, baseline.rawKey));
+  if (!html) throw new Error(`Raw page of baseline ${baseline.id} is missing`);
+
+  const blocks = canonicalize(html);
+  const { contentHash, blockHashes } = await fingerprint(blocks);
+  await replaceBaseline(db, {
+    sourceId,
+    oldBaselineId: baseline.id,
+    canonVersion: CANON_VERSION,
+    contentHash,
+    blocks,
+    blockHashes,
+  });
+  return contentHash;
 }
 
 function failureReason(page: Exclude<FetchPageResult, { status: "ok" | "not_modified" }>): string {

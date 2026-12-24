@@ -79,6 +79,40 @@ export async function saveVersion(db: HttpDatabase, version: NewVersion): Promis
   return pruned.rows.map((row) => row.raw_key);
 }
 
+export interface RecleanedBaseline extends VersionKey {
+  oldBaselineId: number;
+  blocks: Block[];
+  blockHashes: string[];
+}
+
+// Swaps a baseline for the same page read by another cleaner version. It is not a change of the page, so the
+// new row keeps the old dates. The stored HTML moves with it, because two rows must never share one key.
+export async function replaceBaseline(db: HttpDatabase, baseline: RecleanedBaseline): Promise<void> {
+  const { oldBaselineId, sourceId, canonVersion, contentHash, blocks, blockHashes } = baseline;
+  const newBaseline = (column: "id" | "raw_key") =>
+    sql`(SELECT ${sql.identifier(column)} FROM ${snapshots} WHERE ${isVersion(baseline)})`;
+
+  await db.batch([
+    db.execute(sql`
+      INSERT INTO snapshots (source_id, fetched_at, last_seen_at, origin, http_status, raw_key,
+        canon_version, content_hash, blocks, block_hashes)
+      SELECT source_id, fetched_at, last_seen_at, origin, http_status, raw_key,
+        ${canonVersion}::integer, ${contentHash}, ${JSON.stringify(blocks)}::jsonb, ${JSON.stringify(blockHashes)}::jsonb
+      FROM snapshots WHERE id = ${oldBaselineId}
+      ON CONFLICT (source_id, canon_version, content_hash)
+        DO UPDATE SET raw_key = coalesce(snapshots.raw_key, excluded.raw_key)
+    `),
+    db
+      .update(sources)
+      .set({ baselineSnapshotId: newBaseline("id") })
+      .where(and(eq(sources.id, sourceId), eq(sources.baselineSnapshotId, oldBaselineId))),
+    db
+      .update(snapshots)
+      .set({ rawKey: null })
+      .where(and(eq(snapshots.id, oldBaselineId), eq(snapshots.rawKey, newBaseline("raw_key")))),
+  ]);
+}
+
 function isVersion({ sourceId, canonVersion, contentHash }: VersionKey) {
   return and(
     eq(snapshots.sourceId, sourceId),

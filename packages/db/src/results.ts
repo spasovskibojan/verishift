@@ -10,6 +10,8 @@ export interface UnchangedSource {
 export interface FailedSource {
   id: number;
   reason: string;
+  // Our own failure, not the page's, so it must not count towards "dead".
+  isCrash: boolean;
 }
 
 // One query for all pages of a run, however many there are.
@@ -40,15 +42,16 @@ export async function saveUnchanged(db: Database, unchanged: UnchangedSource[]):
 }
 
 // Moves failed pages to the back of the queue. Otherwise they stay the oldest due rows and block the others.
+// A page without a lease was saved after all, and only the answer got lost.
 export async function saveFailures(db: Database, failed: FailedSource[]): Promise<void> {
   if (failed.length === 0) return;
   await db.execute(sql`
     UPDATE sources
-    SET fail_count = fail_count + 1,
+    SET fail_count = fail_count + CASE WHEN failed."isCrash" THEN 0 ELSE 1 END,
       status_reason = failed.reason,
       next_check_at = now() + interval '6 hours',
       lease_until = NULL
-    FROM jsonb_to_recordset(${JSON.stringify(failed)}::jsonb) AS failed(id bigint, reason text)
-    WHERE sources.id = failed.id
+    FROM jsonb_to_recordset(${JSON.stringify(failed)}::jsonb) AS failed(id bigint, reason text, "isCrash" boolean)
+    WHERE sources.id = failed.id AND sources.lease_until IS NOT NULL
   `);
 }

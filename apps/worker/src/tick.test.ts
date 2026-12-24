@@ -38,9 +38,9 @@ describe("runTick", () => {
 
     expect(store.saveUnchanged).toHaveBeenCalledExactlyOnceWith(db, [{ id: 1, etag: '"a"', lastModified: null }]);
     expect(store.saveFailures).toHaveBeenCalledExactlyOnceWith(db, [
-      { id: 4, reason: "no_prices" },
-      { id: 5, reason: "timeout" },
-      { id: 6, reason: "crashed" },
+      { id: 4, reason: "no_prices", isCrash: false },
+      { id: 5, reason: "timeout", isCrash: false },
+      { id: 6, reason: "crashed", isCrash: true },
     ]);
     expect(store.finishRun).toHaveBeenCalledExactlyOnceWith(db, 5, "succeeded", {
       claimed: 6,
@@ -50,6 +50,21 @@ describe("runTick", () => {
       subrequests: 12,
       error: "Source 6: Durable Object exceeded its CPU time limit",
     });
+  });
+
+  it("marks the run as failed when crashes left no page checked", async () => {
+    claim([1, 2]);
+    await runTick(db, async ({ id }) => {
+      if (id === 1) throw new Error("KV PUT failed: 429");
+      return { status: "failed", reason: "timeout", isFetched: false, subrequests: 1 };
+    });
+    expect(store.finishRun).toHaveBeenCalledExactlyOnceWith(db, 5, "failed", expect.objectContaining({ fetched: 0, failed: 2 }));
+  });
+
+  it("doesn't blame the run when the pages themselves fail", async () => {
+    claim([1]);
+    await runTick(db, async () => ({ status: "failed", reason: "http_500", isFetched: false, subrequests: 1 }));
+    expect(store.finishRun).toHaveBeenCalledExactlyOnceWith(db, 5, "succeeded", expect.objectContaining({ failed: 1 }));
   });
 
   it("closes the run when nothing is due", async () => {

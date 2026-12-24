@@ -3,14 +3,14 @@ import type { ClaimedSource, HttpDatabase } from "@verishift/db";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { checkSource } from "./check.ts";
 
-const store = vi.hoisted(() => ({ hasRawPage: vi.fn(), saveVersion: vi.fn() }));
+const store = vi.hoisted(() => ({ hasRawPage: vi.fn(), replaceBaseline: vi.fn(), saveVersion: vi.fn() }));
 vi.mock("@verishift/db", () => store);
 
 const filler = "<p>We help small teams answer customer emails faster, in every language they need.</p>".repeat(3);
 const HTML = `<h1>Pricing</h1><p>Pro is $20 a month.</p>${filler}`;
 const hashOf = async (html: string) => (await fingerprint(canonicalize(html))).contentHash;
 
-const kv = { put: vi.fn(), delete: vi.fn() };
+const kv = { get: vi.fn(), put: vi.fn(), delete: vi.fn() };
 const db = {} as HttpDatabase;
 
 const source = (fields: Partial<ClaimedSource> = {}): ClaimedSource => ({
@@ -18,7 +18,7 @@ const source = (fields: Partial<ClaimedSource> = {}): ClaimedSource => ({
   url: "https://acme.com/pricing",
   etag: '"old"',
   lastModified: null,
-  baseline: { contentHash: "other", canonVersion: CANON_VERSION },
+  baseline: { id: 1, contentHash: "other", canonVersion: CANON_VERSION, rawKey: "raw/7/baseline.html" },
   hasOpenCandidate: false,
   ...fields,
 });
@@ -36,6 +36,7 @@ beforeEach(() => {
   vi.resetAllMocks();
   store.hasRawPage.mockResolvedValue(false);
   store.saveVersion.mockResolvedValue([]);
+  kv.get.mockResolvedValue(HTML);
 });
 
 const expectNothingWritten = () => {
@@ -51,7 +52,7 @@ describe("checkSource: unchanged pages write nothing", () => {
   });
 
   it("on the same content, and returns the new validators", async () => {
-    const baseline = { contentHash: await hashOf(HTML), canonVersion: CANON_VERSION };
+    const baseline = { ...source().baseline!, contentHash: await hashOf(HTML) };
     const { result } = await check(source({ baseline }), html(HTML));
     expect(result).toEqual({ status: "unchanged", etag: '"new"', lastModified: null, subrequests: 1 });
     expectNothingWritten();
@@ -65,7 +66,7 @@ describe("checkSource: validators", () => {
 
   it.each([
     ["a candidate is open", { hasOpenCandidate: true }],
-    ["the baseline comes from another cleaner version", { baseline: { contentHash: "x", canonVersion: CANON_VERSION - 1 } }],
+    ["the baseline comes from another cleaner version", { baseline: { ...source().baseline!, canonVersion: CANON_VERSION - 1 } }],
     ["there is no baseline", { baseline: null }],
   ])("doesn't send them when %s", async (_name, fields) => {
     expect((await check(source(fields), html(HTML))).sentEtag).toBeUndefined();
@@ -99,12 +100,6 @@ describe("checkSource: new versions", () => {
     expect(kv.delete).toHaveBeenCalledExactlyOnceWith("raw/7/old.html");
   });
 
-  it("saves the same content again for a new cleaner version", async () => {
-    const baseline = { contentHash: await hashOf(HTML), canonVersion: CANON_VERSION - 1 };
-    expect((await check(source({ baseline }), html(HTML))).result.status).toBe("changed");
-    expect(store.saveVersion).toHaveBeenCalledOnce();
-  });
-
   it("doesn't store a page twice", async () => {
     store.hasRawPage.mockResolvedValue(true);
     await check(source(), html(HTML));
@@ -123,6 +118,49 @@ describe("checkSource: new versions", () => {
     store.saveVersion.mockResolvedValue(["raw/7/old.html"]);
     kv.delete.mockRejectedValue(new Error("KV DELETE failed"));
     expect((await check(source(), html(HTML))).result.status).toBe("changed");
+  });
+});
+
+describe("checkSource: a baseline of an older cleaner", () => {
+  const old = () => source({ baseline: { ...source().baseline!, canonVersion: CANON_VERSION - 1 } });
+
+  it("is cleaned again, so an unchanged page isn't a change", async () => {
+    const { result } = await check(old(), html(HTML));
+
+    expect(result).toEqual({ status: "unchanged", etag: '"new"', lastModified: null, subrequests: 3 });
+    expect(kv.get).toHaveBeenCalledExactlyOnceWith("raw/7/baseline.html");
+    expect(store.replaceBaseline).toHaveBeenCalledExactlyOnceWith(db, {
+      sourceId: 7,
+      oldBaselineId: 1,
+      canonVersion: CANON_VERSION,
+      contentHash: await hashOf(HTML),
+      blocks: canonicalize(HTML),
+      blockHashes: (await fingerprint(canonicalize(HTML))).blockHashes,
+    });
+    expectNothingWritten();
+  });
+
+  it("still shows a real change", async () => {
+    kv.get.mockResolvedValue(HTML.replace("$20", "$15"));
+    const { result } = await check(old(), html(HTML));
+
+    expect(result).toEqual({ status: "changed", subrequests: 6 });
+    expect(store.replaceBaseline).toHaveBeenCalledExactlyOnceWith(
+      db,
+      expect.objectContaining({ contentHash: await hashOf(HTML.replace("$20", "$15")) }),
+    );
+    expect(store.saveVersion).toHaveBeenCalledExactlyOnceWith(db, expect.objectContaining({ contentHash: await hashOf(HTML) }));
+  });
+
+  it("stays as it is while the page can't be read", async () => {
+    await check(old(), new Response("", { status: 500 }));
+    expect(store.replaceBaseline).not.toHaveBeenCalled();
+  });
+
+  it("fails loudly when its HTML is gone, instead of hiding a change", async () => {
+    kv.get.mockResolvedValue(null);
+    await expect(check(old(), html(HTML))).rejects.toThrow("Raw page of baseline 1 is missing");
+    expectNothingWritten();
   });
 });
 

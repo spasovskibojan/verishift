@@ -3,7 +3,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { saveFailures, saveUnchanged } from "./results.ts";
 import { finishRun, startRun } from "./runs.ts";
 import { changes, runs, snapshots, sources } from "./schema.ts";
-import { hasRawPage, saveVersion } from "./snapshots.ts";
+import { hasRawPage, replaceBaseline, saveVersion } from "./snapshots.ts";
 import { devUrl, TestCompany } from "./testing/dev-database.ts";
 
 describe.skipIf(!devUrl)("saving results on Neon dev", { timeout: 60_000 }, () => {
@@ -25,6 +25,8 @@ describe.skipIf(!devUrl)("saving results on Neon dev", { timeout: 60_000 }, () =
     etag: `"${contentHash}"`,
     lastModified: null,
   });
+  const reserve = (id: number) => db.update(sources).set({ leaseUntil: new Date(Date.now() + 300_000) }).where(eq(sources.id, id));
+
   const readSource = async (id: number) => {
     const [source] = await db
       .select({
@@ -106,7 +108,8 @@ describe.skipIf(!devUrl)("saving results on Neon dev", { timeout: 60_000 }, () =
   it("saves unchanged sources together, each with its own validators", async () => {
     const [one, two] = [await addSource(), await addSource()];
     for (const id of [one, two]) await saveVersion(db, version(id, "a"));
-    await saveFailures(db, [{ id: one, reason: "timeout" }]);
+    await reserve(one);
+    await saveFailures(db, [{ id: one, reason: "timeout", isCrash: false }]);
     await db.update(snapshots).set({ lastSeenAt: new Date(0) }).where(eq(snapshots.sourceId, one));
 
     await saveUnchanged(db, [
@@ -124,11 +127,63 @@ describe.skipIf(!devUrl)("saving results on Neon dev", { timeout: 60_000 }, () =
     const id = await addSource({ failCount: 1 });
     await saveVersion(db, version(id, "a"));
     await db.update(sources).set({ nextCheckAt: new Date(0), leaseUntil: new Date() }).where(eq(sources.id, id));
-    await saveFailures(db, [{ id, reason: "http_500" }]);
-    await saveFailures(db, [{ id, reason: "it's \"quoted\"" }]);
+    await saveFailures(db, [{ id, reason: "http_500", isCrash: false }]);
+    await reserve(id);
+    await saveFailures(db, [{ id, reason: "it's \"quoted\"", isCrash: false }]);
     expect(await readSource(id)).toEqual({
       status: "active", reason: "it's \"quoted\"", failCount: 2, etag: '"a"', lease: null, baseline: "a", minutes: 360,
     });
+  });
+
+  it("doesn't count our own crash against the page", async () => {
+    const id = await addSource({ failCount: 1 });
+    await saveFailures(db, [{ id, reason: "crashed", isCrash: true }]);
+    expect(await readSource(id)).toMatchObject({ failCount: 1, reason: "crashed", lease: null, minutes: 360 });
+  });
+
+  it("doesn't mark a page as failed when it was saved and only the answer got lost", async () => {
+    const id = await addSource();
+    await saveVersion(db, version(id, "a"));
+    await saveFailures(db, [{ id, reason: "crashed", isCrash: true }]);
+    expect(await readSource(id)).toMatchObject({ reason: null, baseline: "a" });
+  });
+
+  it("swaps a baseline for a newer cleaner version, with its dates and its stored page", async () => {
+    const id = await addSource();
+    await saveVersion(db, version(id, "a"));
+    const seen = new Date("2026-12-01T10:00:00Z");
+    await db.update(snapshots).set({ fetchedAt: seen, lastSeenAt: seen }).where(eq(snapshots.sourceId, id));
+    const [old] = await db.select({ id: snapshots.id }).from(snapshots).where(eq(snapshots.sourceId, id));
+    const recleaned = {
+      sourceId: id, oldBaselineId: old!.id, canonVersion: 2, contentHash: "a2", blocks: [{ heading: "Pro", text: "a2" }], blockHashes: ["a2"],
+    };
+    // Twice, because Cloudflare may repeat a call.
+    await replaceBaseline(db, recleaned);
+    await replaceBaseline(db, recleaned);
+
+    expect(await readSource(id)).toMatchObject({ baseline: "a2", etag: '"a"' });
+    expect(await readVersions(id)).toEqual([
+      { hash: "a", blocks: [{ heading: "Pro", text: "a" }], rawKey: null },
+      { hash: "a2", blocks: [{ heading: "Pro", text: "a2" }], rawKey: "raw/a" },
+    ]);
+    const [saved] = await db.select().from(snapshots).where(eq(snapshots.contentHash, "a2"));
+    expect(saved).toMatchObject({ fetchedAt: seen, lastSeenAt: seen, canonVersion: 2, origin: "live", httpStatus: 200 });
+
+    for (const hash of ["b", "c", "d"]) expect(await saveVersion(db, version(id, hash))).not.toContain("raw/a");
+  });
+
+  it("swaps a baseline back when the old cleaner is deployed again", async () => {
+    const id = await addSource();
+    await saveVersion(db, version(id, "a"));
+    const swap = async (canonVersion: number, contentHash: string) => {
+      const [source] = await db.select({ baseline: sources.baselineSnapshotId }).from(sources).where(eq(sources.id, id));
+      await replaceBaseline(db, { ...version(id, contentHash), canonVersion, oldBaselineId: source!.baseline! });
+    };
+    await swap(2, "a2");
+    await swap(1, "a");
+
+    expect(await readSource(id)).toMatchObject({ baseline: "a" });
+    expect((await readVersions(id)).map(({ rawKey }) => rawKey)).toEqual(["raw/a", null]);
   });
 
   it("closes a run, and one that never finished", async () => {

@@ -6,12 +6,19 @@ export const CLAIM_LIMIT = 8;
 // Works with the HTTP driver in the Worker and inside a transaction in the tests.
 export type Database = PgDatabase<PgQueryResultHKT, Record<string, unknown>>;
 
+export interface Baseline {
+  id: number;
+  contentHash: string;
+  canonVersion: number;
+  rawKey: string | null;
+}
+
 export interface ClaimedSource {
   id: number;
   url: string;
   etag: string | null;
   lastModified: string | null;
-  baseline: { contentHash: string; canonVersion: number } | null;
+  baseline: Baseline | null;
   hasOpenCandidate: boolean;
 }
 
@@ -38,7 +45,7 @@ export async function claimDueSources(db: Database, limit = CLAIM_LIMIT): Promis
       RETURNING sources.id, sources.url, sources.etag, sources.last_modified, sources.baseline_snapshot_id
     )
     SELECT claimed.id, claimed.url, claimed.etag, claimed.last_modified,
-      baseline.content_hash, baseline.canon_version,
+      baseline.id AS baseline_id, baseline.content_hash, baseline.canon_version, baseline.raw_key,
       EXISTS (
         SELECT 1 FROM changes WHERE changes.source_id = claimed.id AND changes.state = 'candidate'
       ) AS has_open_candidate
@@ -52,9 +59,9 @@ export async function claimDueSources(db: Database, limit = CLAIM_LIMIT): Promis
     etag: row.etag,
     lastModified: row.last_modified,
     baseline:
-      row.content_hash === null || row.canon_version === null
+      row.baseline_id === null || row.content_hash === null || row.canon_version === null
         ? null
-        : { contentHash: row.content_hash, canonVersion: row.canon_version },
+        : { id: Number(row.baseline_id), contentHash: row.content_hash, canonVersion: row.canon_version, rawKey: row.raw_key },
     hasOpenCandidate: row.has_open_candidate,
   }));
 }
@@ -65,7 +72,9 @@ interface ClaimedRow {
   url: string;
   etag: string | null;
   last_modified: string | null;
+  baseline_id: string | null;
   content_hash: string | null;
   canon_version: number | null;
+  raw_key: string | null;
   has_open_candidate: boolean;
 }

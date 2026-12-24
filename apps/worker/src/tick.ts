@@ -21,15 +21,18 @@ export async function runTick(db: HttpDatabase, check: CheckFn): Promise<void> {
   const runId = await startRun(db);
   const summary: RunSummary = { claimed: 0, fetched: 0, changed: 0, failed: 0, subrequests: 0, error: null };
 
+  let status: "succeeded" | "failed";
   try {
     const claimed = await claimDueSources(db);
     summary.claimed = claimed.length;
     await saveResults(db, claimed, await Promise.allSettled(claimed.map(check)), summary);
+    // The pages failed too, but the crashes are ours: an outage must not look like a good run.
+    status = summary.error !== null && summary.fetched === 0 ? "failed" : "succeeded";
   } catch (error) {
     await finishRun(db, runId, "failed", { ...summary, error: messageOf(error) });
     throw error;
   }
-  await finishRun(db, runId, "succeeded", summary);
+  await finishRun(db, runId, status, summary);
 }
 
 async function saveResults(
@@ -45,7 +48,7 @@ async function saveResults(
   results.forEach((result, index) => {
     const { id } = claimed[index]!;
     if (result.status === "rejected") {
-      failed.push({ id, reason: "crashed" });
+      failed.push({ id, reason: "crashed", isCrash: true });
       crashes.push(`Source ${id}: ${messageOf(result.reason)}`);
       console.error(`Source ${id} crashed: ${messageOf(result.reason)}`);
       return;
@@ -55,7 +58,7 @@ async function saveResults(
     console.log(JSON.stringify({ source: id, status: check.status, reason: "reason" in check ? check.reason : undefined }));
     summary.subrequests += check.subrequests;
     if (check.status === "failed") {
-      failed.push({ id, reason: check.reason });
+      failed.push({ id, reason: check.reason, isCrash: false });
       if (check.isFetched) summary.fetched++;
       return;
     }
