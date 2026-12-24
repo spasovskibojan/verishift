@@ -35,6 +35,11 @@ describe("canonicalize: blocks", () => {
     expect(textOf("<p>&#128;20 &#x99; &constructor; &toString;</p>")).toBe("€20 ™ &constructor; &toString;");
   });
 
+  it("leaves out characters Postgres can't store", () => {
+    expect(textOf("<p>Pro\0 $2\x000 &#xD83D;&#xDE00; &#55296;</p>")).toBe("Pro $20 \ufffd\ufffd \ufffd");
+    expect(textOf("<p>&#x1F600;</p>")).toBe("😀");
+  });
+
   it("returns nothing for an empty page", () => {
     expect(canonicalize("")).toEqual([]);
     expect(canonicalize("<html><head><title>Pricing</title></head><body><div id=root></div></body></html>")).toEqual([]);

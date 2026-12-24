@@ -10,6 +10,9 @@ const NAMED: Record<string, string> = {
 };
 const ENTITY = /&(?:#x([0-9a-f]{1,6})|#(\d{1,7})|([a-z][a-z0-9]{1,30}));?/gi;
 const MAX_CODE_POINT = 0x10ffff;
+// Half of a character. Browsers show \ufffd, and Postgres rejects the whole page.
+const FIRST_SURROGATE = 0xd800;
+const LAST_SURROGATE = 0xdfff;
 // Browsers read the numbers 128-159 as Windows-1252, so "&#128;" is €.
 const WINDOWS_1252_START = 128;
 const WINDOWS_1252 = "€\u0081‚ƒ„…†‡ˆ‰Š‹Œ\u008dŽ\u008f\u0090‘’“”•–—˜™š›œ\u009džŸ";
@@ -21,6 +24,7 @@ export function decodeEntities(text: string): string {
     const codePoint = hex ? parseInt(hex, 16) : Number(decimal);
     const legacy = WINDOWS_1252[codePoint - WINDOWS_1252_START];
     if (legacy) return legacy;
+    if (codePoint >= FIRST_SURROGATE && codePoint <= LAST_SURROGATE) return "\ufffd";
     return codePoint > 0 && codePoint <= MAX_CODE_POINT ? String.fromCodePoint(codePoint) : entity;
   });
 }

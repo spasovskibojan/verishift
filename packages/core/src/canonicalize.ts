@@ -299,6 +299,7 @@ class BlockWriter {
   }
 }
 
+// Postgres can't store \u0000 in jsonb.
 function collapse(text: string): string {
-  return text.replace(/[\u200b-\u200d\u2060\ufeff\u00ad]/g, "").replace(/\s+/g, " ").trim();
+  return text.replace(/[\u0000\u200b-\u200d\u2060\ufeff\u00ad]/g, "").replace(/\s+/g, " ").trim();
 }
