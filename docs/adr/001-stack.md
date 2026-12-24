@@ -20,7 +20,10 @@ The architecture is sized to the vendor limits below; vendors change them, so ea
 | Workers Free | Worker size | 64 MiB uncompressed, no compressed limit | https://developers.cloudflare.com/workers/platform/limits/ | 2026-12-21 |
 | Workers Free | Memory per isolate | 128 MB | https://developers.cloudflare.com/workers/platform/limits/ | 2026-12-21 |
 | Workers | CPU limits in `wrangler dev` | not enforced locally; local timers don't reflect production CPU | https://developers.cloudflare.com/workers/observability/dev-tools/cpu-usage/ | 2026-12-21 |
-| Workers | Service binding call | counts as a subrequest; max 32 Worker invocations per request; own CPU budget: unverified | https://developers.cloudflare.com/workers/runtime-apis/bindings/service-bindings/ | 2026-12-21 |
+| Workers | Service binding call | counts as a subrequest; max 32 Worker invocations per request; own CPU budget of 10 ms per call (measured, see below) | https://developers.cloudflare.com/workers/runtime-apis/bindings/service-bindings/ | 2026-12-21 |
+| Durable Objects | CPU per request | 30 s by default; the page doesn't say whether this holds on Free (measured, see below) | https://developers.cloudflare.com/durable-objects/platform/limits/ | 2026-12-24 |
+| Durable Objects Free | Requests / duration per day | 100,000 / 13,000 GB-s (128 MB per active second); over it, calls may fail until 00:00 UTC | https://developers.cloudflare.com/durable-objects/platform/pricing/ | 2026-12-24 |
+| Durable Objects Free | Storage backend | SQLite only (`new_sqlite_classes`) | https://developers.cloudflare.com/durable-objects/platform/limits/ | 2026-12-24 |
 | Workers | Cron day-of-week | 1 = Sunday … 7 = Saturday; `MON` names supported; UTC | https://developers.cloudflare.com/workers/configuration/cron-triggers/ | 2026-12-21 |
 | R2 | Free usage | 10 GB-month, 1M Class A, 10M Class B per month | https://developers.cloudflare.com/r2/pricing/ | 2026-12-21 |
 | R2 | Card to enable | required: "Activate R2" opens a checkout that asks for a card, Apple/Google Pay or PayPal ($0/month) | https://dash.cloudflare.com/?to=/:account/r2/overview | 2026-12-21 |
@@ -65,11 +68,35 @@ The architecture is sized to the vendor limits below; vendors change them, so ea
 | UptimeRobot Free | Monitors | 50, 5-min interval, personal and commercial, no card | https://uptimerobot.com/pricing/ | 2026-12-21 |
 | Healthchecks.io Hobbyist | Checks | 20 | https://healthchecks.io/pricing/ | 2026-12-21 |
 
+## Measured: CPU per page check on Workers Free (24 Dec 2026)
+A throwaway Worker downloaded, cleaned, checked and fingerprinted the five heaviest pages (Synthesia, Zapier, Papermark, GitHub Copilot, Clay). 10 rounds with a fresh deploy each; `cpuTime` as reported by Cloudflare (`wrangler tail`), in ms. Four of the 150 checks are missing from the log stream; all 150 succeeded.
+
+| Way | Checks | Min | Median | p95 | Max |
+|---|---|---|---|---|---|
+| Normal call | 49 | 13 | 36 | 70 | 80 |
+| Through `SELF` (service binding) | 47 | 13 | 32 | 56 | 70 |
+| Durable Object, one per page | 50 | 23 | 45 | 70 | 86 |
+
+- Every check is over 10 ms in all three ways. Local workerd showed 8–17 ms, so local numbers are not a guide.
+- The Durable Object is slower because each one starts cold. All 50 were first runs.
+- Downloading alone, without cleaning, takes 5–20 ms (2 runs per page).
+
+The limit is enforced irregularly, so passing once proves nothing. The same CPU burn, outside and inside a Durable Object:
+
+| Burn | Outside | Inside a Durable Object |
+|---|---|---|
+| about 50 to 3,000 ms | 24 of 27 calls stopped (`exceededCpu`, HTTP 503) | 0 of 43 stopped, up to 2,990 ms |
+
+A Durable Object on the free plan gets far more than 10 ms. This is observed behaviour, not a documented promise for Free.
+
+**Decision (24 Dec 2026):** the cron calls one Durable Object per page (`locationHint: "weur"`). A normal call and `SELF` are out. A check that crashes counts as a failure of that page. If Cloudflare starts enforcing 10 ms here, the check moves to another runtime; `packages/core` has no Cloudflare code.
+
 ## Consequences for the plan
 - R2 needs a card (confirmed in the dashboard) → KV: raw HTML goes to KV only when `content_hash` is new (≤ 1,000 writes/day, 1 GB total). The Worker stores it without gzip: on 22 Dec, in local workerd, gzip took 1–41 ms per page and a tick has 10 ms. Pages average 750 KB, so 1 GB holds about 1,400. The Wayback backfill stops at ~900 KV writes/day. D1, Neon, B2 and GitHub were considered and rejected on 21 Dec (second database, shared space, extra vendor, public content).
-- `CLAIM_LIMIT` starts at 4; a subrequest counter (fetches + redirect hops + Neon HTTP queries) stops new work at ≤ 45.
+- Pages up to 4 MB are read (2 MB until 24 Dec; Zapier is at 1.85 MB).
+- `CLAIM_LIMIT` is 8, one Durable Object per page; a subrequest counter (fetches + redirect hops + Neon HTTP queries) stops new work at ≤ 45.
 - Separate Neon projects for dev and prod (each gets 100 CU-h), autoscaling capped at 0.25 CU.
-- ISR / health responses use `revalidate = 900` so traffic and monitors don't keep Neon awake.
+- The site refreshes only after a confirmed change. A 15-minute timer (`revalidate = 900`) can keep Neon awake long enough to use up 100 CU-h. Health responses are cached for 15 min.
 - Resend sends only to your own address until a domain exists; subscriber email needs another sender.
 - Vercel Hobby is non-commercial: no payments on Hobby; first payment means Vercel Pro or a move.
 - Weekly email cron is `0 8 * * MON`, because in Cloudflare cron 1 = Sunday.
