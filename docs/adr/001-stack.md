@@ -89,7 +89,7 @@ The limit is enforced irregularly, so passing once proves nothing. The same CPU 
 
 A Durable Object on the free plan gets far more than 10 ms. This is observed behaviour, not a documented promise for Free.
 
-**Decision (24 Dec 2026):** the cron calls one Durable Object per page (`locationHint: "weur"`). A normal call and `SELF` are out. A check that crashes counts as a failure of that page. If Cloudflare starts enforcing 10 ms here, the check moves to another runtime; `packages/core` has no Cloudflare code.
+**Decision (24 Dec 2026):** the tick calls one Durable Object per page (`locationHint: "weur"`). A normal call and `SELF` are out. A check that crashes counts as a failure of that page. If Cloudflare starts enforcing 10 ms here, the check moves to another runtime; `packages/core` has no Cloudflare code.
 
 ## Measured: first production runs (24 Dec 2026)
 Four cron ticks on Workers Free, one first check for each of the 30 pages. `cpuTime` in ms, from `wrangler tail`.
