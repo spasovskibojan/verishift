@@ -7,9 +7,12 @@ interface Env {
   DATABASE_URL: string;
   RAW: KVNamespace;
   CHECKER: DurableObjectNamespace<Checker>;
+  TICKER: DurableObjectNamespace<Ticker>;
 }
 
 const CHECK_CRON = "*/30 * * * *";
+// The Neon databases are in Frankfurt.
+const LOCATION = { locationHint: "weur" } as const;
 
 // Runs one page check. A normal Worker call is stopped at 10 ms of CPU on the free plan, and a page needs up to 90.
 export class Checker extends DurableObject<Env> {
@@ -18,13 +21,20 @@ export class Checker extends DurableObject<Env> {
   }
 }
 
+// Runs one tick. In the cron itself a tick took 9-20 ms of CPU, and Cloudflare may stop it at 10 ms.
+export class Ticker extends DurableObject<Env> {
+  tick(): Promise<void> {
+    const { CHECKER, DATABASE_URL } = this.env;
+    return runTick(connect(DATABASE_URL), async (source) =>
+      CHECKER.get(CHECKER.idFromName(String(source.id)), LOCATION).check(source),
+    );
+  }
+}
+
 export default {
   async scheduled({ cron }, env) {
     if (cron !== CHECK_CRON) throw new Error(`Unknown cron: ${cron}`);
 
-    await runTick(connect(env.DATABASE_URL), async (source) => {
-      const id = env.CHECKER.idFromName(String(source.id));
-      return env.CHECKER.get(id, { locationHint: "weur" }).check(source);
-    });
+    await env.TICKER.get(env.TICKER.idFromName("tick"), LOCATION).tick();
   },
 } satisfies ExportedHandler<Env>;

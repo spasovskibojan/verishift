@@ -100,7 +100,7 @@ Four cron ticks on Workers Free, one first check for each of the 30 pages. `cpuT
 | Cron tick | 4 | 9 | 10–12 | – | 20 |
 
 - Nothing was stopped: all 34 invocations ended with `ok`. All 30 sites answered the Worker and have a baseline.
-- **Risk:** the cron tick has a 10 ms limit and two of four ticks were over it (12 and 20 ms). If a tick is stopped, its pages are free again after the 10-minute lease and the next tick closes its `runs` row as failed. If ticks are ever stopped, the tick's own work moves into a Durable Object too.
+- **Risk:** the cron tick has a 10 ms limit and two of four ticks were over it (12 and 20 ms). If a tick is stopped, its pages are free again after the 10-minute lease and the next tick closes its `runs` row as failed. **Decision (24 Dec 2026):** the tick runs in its own Durable Object (`Ticker`), and the cron only calls it.
 - These are first checks, which also store the page. Unchanged pages are not measured in production yet.
 - The log stream doesn't name the page of a check or its location, so CPU of the largest pages and the location are still open.
 
@@ -109,7 +109,7 @@ Four cron ticks on Workers Free, one first check for each of the 30 pages. `cpuT
 - Storage rule: Postgres keeps the clean text of every version. KV keeps the full HTML of the latest two versions per page, plus the baseline and any open candidate. Pages average 750 KB, so 1 GB holds about 1,400. The Wayback backfill stops at ~900 KV writes/day. D1, Neon, B2 and GitHub were considered and rejected on 21 Dec (second database, shared space, extra vendor, public content).
 - Pages up to 4 MB are read (2 MB until 24 Dec; Zapier is at 1.85 MB).
 - `CLAIM_LIMIT` is 8, one Durable Object per page; one check needs at most 12 subrequests (6 fetches with redirects, 2 Neon calls, 1 KV write, up to 3 KV deletes), far below 50.
-- The cron runs every 30 min: it claims the due pages, awaits one Durable Object call per page and saves all unchanged and all failed pages in one query each. That allows 384 checks a day; 30 pages need 120. A 15-min cron would double the time Neon is awake.
+- The cron runs every 30 min and starts one tick: it claims the due pages, awaits one Durable Object call per page and saves all unchanged and all failed pages in one query each. That allows 384 checks a day; 30 pages need 120. A 15-min cron would double the time Neon is awake.
 - Separate Neon projects for dev and prod (each gets 100 CU-h), autoscaling capped at 0.25 CU.
 - The site refreshes only after a confirmed change. A 15-minute timer (`revalidate = 900`) can keep Neon awake long enough to use up 100 CU-h. Health responses are cached for 15 min.
 - Resend sends only to your own address until a domain exists; subscriber email needs another sender.
@@ -123,6 +123,7 @@ Four cron ticks on Workers Free, one first check for each of the 30 pages. `cpuT
 |---|---|---|
 | KV storage under 70% of 1 GB; if not, move raw pages to R2 (card) or D1 | Maintainer | weekly from week 2, and before the Wayback backfill |
 | Location of the checks and CPU of the largest pages (needs a log line with both) | Maintainer | at the next deploy |
+| CPU of the cron after the tick moved to `Ticker` | Maintainer | at the next deploy |
 | Cron ticks stopped for CPU (`exceededCpu`) | Maintainer | weekly |
 
 ## Approved libraries

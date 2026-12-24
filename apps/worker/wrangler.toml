@@ -21,6 +21,15 @@ id = "317685ecec7f4e4bb29aab643a5a5113"
 name = "CHECKER"
 class_name = "Checker"
 
+# Runs the tick itself, because the cron has only 10 ms of CPU.
+[[durable_objects.bindings]]
+name = "TICKER"
+class_name = "Ticker"
+
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["Checker"]
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["Ticker"]
