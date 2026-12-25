@@ -52,6 +52,12 @@ describe("decideFailure", () => {
     ["a refusal with a short Retry-After", refused(60), 0, { failCount: 1, status: "blocked", waitSeconds: 24 * HOUR }],
     ["a refusal with a long Retry-After", refused(48 * HOUR), 1, { failCount: 2, status: "blocked", waitSeconds: 48 * HOUR + 300 }],
     ["a refusal with an endless Retry-After", refused(1e12), 0, { failCount: 1, status: "blocked", waitSeconds: 7 * 24 * HOUR }],
+    [
+      "a rule in robots.txt",
+      { kind: "forbidden", reason: "robots_disallowed", retryAfterSeconds: null },
+      0,
+      { failCount: 1, status: "dead", waitSeconds: 6 * HOUR },
+    ],
     ["the third refusal", refused(), 2, { failCount: 3, status: "dead", waitSeconds: 24 * HOUR }],
     [
       "a 503 that asks for more time",

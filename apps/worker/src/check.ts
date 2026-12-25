@@ -2,6 +2,7 @@ import {
   CANON_VERSION,
   canonicalize,
   checkQuality,
+  checkRobots,
   compareBlocks,
   type FetchFn,
   type FetchPageResult,
@@ -37,10 +38,27 @@ type CheckOutcome =
   | { status: "baseline" | "candidate" | "confirmed" | "unstable" }
   | { status: "failed"; failure: Failure; isFetched: boolean };
 
-export type CheckResult = CheckOutcome & { subrequests: number };
+export type CheckResult = CheckOutcome & {
+  subrequests: number;
+  // True when robots.txt was read and allows the page.
+  isRobotsAllowed: boolean;
+};
+type PageResult = CheckOutcome & { subrequests: number };
 
 // Checks one page. Safe to run twice, because Cloudflare may repeat a call.
-export async function checkSource(source: ClaimedSource, { db, raw, fetch }: CheckDependencies): Promise<CheckResult> {
+export async function checkSource(source: ClaimedSource, dependencies: CheckDependencies): Promise<CheckResult> {
+  if (!source.isRobotsCheckDue) return { ...(await checkPage(source, dependencies)), isRobotsAllowed: false };
+
+  const robots = await checkRobots(source.url, dependencies);
+  if (robots.answer === "disallowed") {
+    const failure: Failure = { kind: "forbidden", reason: "robots_disallowed", retryAfterSeconds: null };
+    return { status: "failed", failure, isFetched: false, isRobotsAllowed: false, subrequests: robots.subrequests };
+  }
+  const page = await checkPage(source, dependencies);
+  return { ...page, isRobotsAllowed: robots.answer === "allowed", subrequests: robots.subrequests + page.subrequests };
+}
+
+async function checkPage(source: ClaimedSource, { db, raw, fetch }: CheckDependencies): Promise<PageResult> {
   // A 304 only means "same as the baseline" when the validators and the cleaner are the baseline's.
   const canUseValidators = source.candidate === null && source.baseline?.canonVersion === CANON_VERSION;
   const validators = canUseValidators ? { etag: source.etag, lastModified: source.lastModified } : {};

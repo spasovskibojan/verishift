@@ -6,6 +6,7 @@ import {
   type HttpDatabase,
   type RunSummary,
   saveFailures,
+  saveRobotsChecks,
   saveUnchanged,
   startRun,
   type UnchangedSource,
@@ -57,6 +58,7 @@ async function saveResults(
 ): Promise<void> {
   const unchanged: UnchangedSource[] = [];
   const failed: FailedSource[] = [];
+  const robotsAllowed: number[] = [];
   const errors: string[] = [];
   const isOutage = results.length >= MIN_PAGES_FOR_OUTAGE && results.every(hasNoAnswer);
 
@@ -72,6 +74,7 @@ async function saveResults(
     const check = result.value;
     console.log(JSON.stringify({ source: id, status: check.status, reason: "failure" in check ? check.failure.reason : undefined }));
     summary.subrequests += check.subrequests;
+    if (check.isRobotsAllowed) robotsAllowed.push(id);
     if (check.status === "failed") {
       const { failure } = check;
       const decision = isOutage ? ignoreFailure(failCount) : decideFailure(failure, failCount);
@@ -89,7 +92,7 @@ async function saveResults(
   summary.failed = failed.length;
   if (isOutage) errors.unshift("No page answered, so the failures don't count");
   if (errors.length > 0) summary.error = errors.join("\n").slice(0, MAX_ERROR_LENGTH);
-  await Promise.all([saveUnchanged(db, unchanged), saveFailures(db, failed)]);
+  await Promise.all([saveUnchanged(db, unchanged), saveFailures(db, failed), saveRobotsChecks(db, robotsAllowed)]);
 }
 
 function hasNoAnswer(result: PromiseSettledResult<CheckResult>): boolean {

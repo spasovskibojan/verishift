@@ -39,22 +39,22 @@ export function decideContent({ contentHash, baselineHash, candidate, candidateS
 }
 
 export interface Failure {
-  // "refused" is the site's 403 or 429, "no_answer" a timeout or a network error.
-  kind: "refused" | "no_answer" | "other";
+  // "refused" is the site's 403 or 429, "no_answer" a timeout or a network error, "forbidden" a rule in robots.txt.
+  kind: "refused" | "no_answer" | "forbidden" | "other";
   reason: string;
   retryAfterSeconds: number | null;
 }
 
 export type FailureDecision = Pick<FailedSource, "failCount" | "status" | "waitSeconds">;
 
-// The third failure in a row stops the checks of a page until a person brings it back.
+// The third failure in a row, or a site that wants us to stay out, stops the checks until a person brings the page back.
 export function decideFailure({ kind, retryAfterSeconds }: Failure, previousFailures: number): FailureDecision {
   const failCount = previousFailures + 1;
   const wait = failCount === 1 && kind !== "refused" ? FIRST_WAIT : LONG_WAIT;
   const requestedWait = retryAfterSeconds === null ? 0 : retryAfterSeconds + CLAIM_TOLERANCE;
   const waitSeconds = Math.min(Math.max(wait, requestedWait), MAX_WAIT);
 
-  if (failCount >= MAX_FAILURES) return { failCount, status: "dead", waitSeconds };
+  if (failCount >= MAX_FAILURES || kind === "forbidden") return { failCount, status: "dead", waitSeconds };
   return { failCount, status: kind === "refused" ? "blocked" : null, waitSeconds };
 }
 

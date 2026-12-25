@@ -29,6 +29,7 @@ const source = (fields: Partial<ClaimedSource> = {}): ClaimedSource => ({
   candidate: null,
   candidateStreak: 0,
   failCount: 0,
+  isRobotsCheckDue: false,
   ...fields,
 });
 
@@ -57,14 +58,14 @@ const expectNothingWritten = () => {
 describe("checkSource: unchanged pages write nothing", () => {
   it("on a 304, and keeps the old validators", async () => {
     const { result } = await check(source(), new Response(null, { status: 304 }));
-    expect(result).toEqual({ status: "unchanged", etag: '"old"', lastModified: null, subrequests: 1 });
+    expect(result).toEqual({ status: "unchanged", etag: '"old"', lastModified: null, subrequests: 1, isRobotsAllowed: false });
     expectNothingWritten();
   });
 
   it("on the same content, and returns the new validators", async () => {
     const baseline = { ...source().baseline!, contentHash: await hashOf(HTML) };
     const { result } = await check(source({ baseline }), html(HTML));
-    expect(result).toEqual({ status: "unchanged", etag: '"new"', lastModified: null, subrequests: 1 });
+    expect(result).toEqual({ status: "unchanged", etag: '"new"', lastModified: null, subrequests: 1, isRobotsAllowed: false });
     expectNothingWritten();
   });
 });
@@ -87,7 +88,7 @@ describe("checkSource: new versions", () => {
   it("saves the first version as the baseline", async () => {
     const { result } = await check(source({ baseline: null }), html(HTML));
 
-    expect(result).toEqual({ status: "baseline", subrequests: 4 });
+    expect(result).toEqual({ status: "baseline", subrequests: 4, isRobotsAllowed: false });
     const key = expect.stringMatching(/^raw\/7\/.+\.html$/);
     expect(kv.put).toHaveBeenCalledExactlyOnceWith(key, HTML);
     expect(store.saveVersion).toHaveBeenCalledExactlyOnceWith(
@@ -109,7 +110,7 @@ describe("checkSource: new versions", () => {
   it("saves new content as a candidate and deletes the pages nobody needs any more", async () => {
     store.saveVersion.mockResolvedValue({ isSaved: true, staleKeys: ["raw/7/old.html"] });
     const { result } = await check(source(), html(HTML));
-    expect(result).toEqual({ status: "candidate", subrequests: 5 });
+    expect(result).toEqual({ status: "candidate", subrequests: 5, isRobotsAllowed: false });
     expect(store.saveVersion.mock.calls[0]![1]).toMatchObject({ outcome: "candidate", candidateStreak: 1 });
     expect(kv.delete).toHaveBeenCalledExactlyOnceWith("raw/7/old.html");
   });
@@ -173,7 +174,7 @@ describe("checkSource: rechecks", () => {
     const other = await candidateOf(HTML.replace("$20", "$30"));
     const claimed = source({ candidate: other, candidateStreak: 2 });
     const { result } = await check(claimed, html(HTML));
-    expect(result).toEqual({ status: "unstable", subrequests: 2 });
+    expect(result).toEqual({ status: "unstable", subrequests: 2, isRobotsAllowed: false });
     expect(store.saveUnstable).toHaveBeenCalledExactlyOnceWith(db, claimed);
     expect(store.saveVersion).not.toHaveBeenCalled();
     expect(kv.put).not.toHaveBeenCalled();
@@ -192,7 +193,7 @@ describe("checkSource: a baseline of an older cleaner", () => {
   it("is cleaned again, so an unchanged page isn't a change", async () => {
     const { result } = await check(old(), html(HTML));
 
-    expect(result).toEqual({ status: "unchanged", etag: '"new"', lastModified: null, subrequests: 3 });
+    expect(result).toEqual({ status: "unchanged", etag: '"new"', lastModified: null, subrequests: 3, isRobotsAllowed: false });
     expect(kv.get).toHaveBeenCalledExactlyOnceWith("raw/7/baseline.html");
     expect(store.replaceBaseline).toHaveBeenCalledExactlyOnceWith(db, {
       sourceId: 7,
@@ -209,7 +210,7 @@ describe("checkSource: a baseline of an older cleaner", () => {
     kv.get.mockResolvedValue(HTML.replace("$20", "$15"));
     const { result } = await check(old(), html(HTML));
 
-    expect(result).toEqual({ status: "candidate", subrequests: 6 });
+    expect(result).toEqual({ status: "candidate", subrequests: 6, isRobotsAllowed: false });
     expect(store.replaceBaseline).toHaveBeenCalledExactlyOnceWith(
       db,
       expect.objectContaining({ contentHash: await hashOf(HTML.replace("$20", "$15")) }),
@@ -229,6 +230,46 @@ describe("checkSource: a baseline of an older cleaner", () => {
   });
 });
 
+describe("checkSource: robots.txt", () => {
+  const checkWith = async (robots: Response, isRobotsCheckDue = true) => {
+    const fetch = vi.fn(async (url: string) => (url.endsWith("/robots.txt") ? robots : new Response(null, { status: 304 })));
+    const result = await checkSource(source({ isRobotsCheckDue }), { db, raw: kv as unknown as KVNamespace, fetch });
+    return { result, urls: fetch.mock.calls.map(([url]) => url) };
+  };
+  const page = "https://acme.com/pricing";
+  const file = "https://acme.com/robots.txt";
+  const forbidden = () => new Response("User-agent: VerishiftBot\nDisallow: /");
+
+  it("never downloads a page that the site forbids", async () => {
+    const { result, urls } = await checkWith(forbidden());
+    expect(urls).toEqual([file]);
+    expect(result).toEqual({
+      status: "failed",
+      failure: { kind: "forbidden", reason: "robots_disallowed", retryAfterSeconds: null },
+      isFetched: false,
+      isRobotsAllowed: false,
+      subrequests: 1,
+    });
+    expectNothingWritten();
+  });
+
+  it("downloads an allowed page and counts both requests", async () => {
+    const { result, urls } = await checkWith(new Response("", { status: 404 }));
+    expect(urls).toEqual([file, page]);
+    expect(result).toMatchObject({ status: "unchanged", isRobotsAllowed: true, subrequests: 2 });
+  });
+
+  it("keeps the last answer when the file can't be read", async () => {
+    const { result, urls } = await checkWith(new Response("", { status: 500 }));
+    expect(urls).toEqual([file, page]);
+    expect(result).toMatchObject({ status: "unchanged", isRobotsAllowed: false });
+  });
+
+  it("isn't asked before it is due", async () => {
+    expect((await checkWith(forbidden(), false)).urls).toEqual([page]);
+  });
+});
+
 describe("checkSource: failures write nothing", () => {
   it.each<[string, Failure["kind"], boolean, Response]>([
     ["no_prices", "other", true, html(`<h1>Pricing</h1><p>Contact sales</p>${filler}`)],
@@ -241,7 +282,7 @@ describe("checkSource: failures write nothing", () => {
     ["blocked_url: ip_literal", "other", false, new Response(null, { status: 302, headers: { Location: "http://127.0.0.1/" } })],
   ])("%s", async (reason, kind, isFetched, response) => {
     const { result } = await check(source(), response);
-    expect(result).toEqual({ status: "failed", failure: { kind, reason, retryAfterSeconds: null }, isFetched, subrequests: 1 });
+    expect(result).toEqual({ status: "failed", failure: { kind, reason, retryAfterSeconds: null }, isFetched, subrequests: 1, isRobotsAllowed: false });
     expectNothingWritten();
   });
 

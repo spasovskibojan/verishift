@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import type { PgDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
 
 export const CLAIM_LIMIT = 8;
+const ROBOTS_INTERVAL = sql`interval '3 days'`;
 export const CHECK_INTERVAL = sql`interval '6 hours'`;
 
 // Works with the HTTP driver in the Worker and inside a transaction in the tests.
@@ -32,6 +33,7 @@ export interface ClaimedSource {
   candidate: Candidate | null;
   candidateStreak: number;
   failCount: number;
+  isRobotsCheckDue: boolean;
 }
 
 // Reserves due pages for one run. SKIP LOCKED passes over rows that another run is reserving right
@@ -55,10 +57,11 @@ export async function claimDueSources(db: Database, limit = CLAIM_LIMIT): Promis
       FROM due
       WHERE sources.id = due.id
       RETURNING sources.id, sources.url, sources.etag, sources.last_modified, sources.baseline_snapshot_id,
-        sources.lease_until::text AS lease, sources.candidate_streak, sources.fail_count
+        sources.lease_until::text AS lease, sources.candidate_streak, sources.fail_count,
+        (sources.robots_checked_at IS NULL OR sources.robots_checked_at < now() - ${ROBOTS_INTERVAL}) AS is_robots_check_due
     )
     SELECT claimed.id, claimed.url, claimed.lease, claimed.etag, claimed.last_modified,
-      claimed.candidate_streak, claimed.fail_count,
+      claimed.candidate_streak, claimed.fail_count, claimed.is_robots_check_due,
       baseline.id AS baseline_id, baseline.content_hash, baseline.canon_version, baseline.raw_key, baseline.block_hashes,
       candidate.content_hash AS candidate_hash, candidate.canon_version AS candidate_version
     FROM claimed
@@ -89,6 +92,7 @@ export async function claimDueSources(db: Database, limit = CLAIM_LIMIT): Promis
         : { contentHash: row.candidate_hash, canonVersion: row.candidate_version },
     candidateStreak: row.candidate_streak,
     failCount: row.fail_count,
+    isRobotsCheckDue: row.is_robots_check_due,
   }));
 }
 
@@ -108,4 +112,5 @@ interface ClaimedRow {
   candidate_version: number | null;
   candidate_streak: number;
   fail_count: number;
+  is_robots_check_due: boolean;
 }

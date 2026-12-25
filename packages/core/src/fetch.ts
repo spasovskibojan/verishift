@@ -11,6 +11,8 @@ export type FetchFn = (url: string, init: RequestInit) => Promise<Response>;
 
 export interface FetchPageOptions {
   fetch: FetchFn;
+  // A robots.txt may have any content type and may live on another domain.
+  purpose?: "page" | "robots";
   // Validators from the previous fetch. Leave both out to force a full download.
   etag?: string | null;
   lastModified?: string | null;
@@ -57,7 +59,7 @@ export async function fetchPage(
 
       const next = resolveRedirect(location, current);
       if (!next.ok) return { status: "blocked", reason: next.reason };
-      if (parentDomain(next.url) !== parentDomain(source.url)) {
+      if (options.purpose !== "robots" && parentDomain(next.url) !== parentDomain(source.url)) {
         return { status: "redirected", location: next.url.href };
       }
       if (subrequests > MAX_REDIRECTS) return { status: "too_many_redirects" };
@@ -74,10 +76,10 @@ export async function fetchPage(
   }
 }
 
-function requestHeaders({ etag, lastModified }: FetchPageOptions): Record<string, string> {
+function requestHeaders({ purpose, etag, lastModified }: FetchPageOptions): Record<string, string> {
   return {
     "User-Agent": USER_AGENT,
-    Accept: "text/html",
+    Accept: purpose === "robots" ? "text/plain" : "text/html",
     "Accept-Language": "en",
     ...(etag ? { "If-None-Match": etag } : {}),
     ...(lastModified ? { "If-Modified-Since": lastModified } : {}),
@@ -99,7 +101,7 @@ function parentDomain(url: URL): string {
 async function readPage(
   response: Response,
   url: string,
-  { etag, lastModified }: FetchPageOptions,
+  { purpose, etag, lastModified }: FetchPageOptions,
   maxBytes: number,
   signal: AbortSignal,
 ): Promise<FetchOutcome> {
@@ -116,12 +118,13 @@ async function readPage(
   }
 
   const contentType = response.headers.get("Content-Type");
-  if (contentType?.split(";")[0]?.trim().toLowerCase() !== "text/html") {
+  const isHtml = contentType?.split(";")[0]?.trim().toLowerCase() === "text/html";
+  if (purpose !== "robots" && !isHtml) {
     discardBody(response);
     return { status: "not_html", contentType };
   }
 
-  const html = await readText(response, decoderFor(contentType), maxBytes, signal);
+  const html = await readText(response, decoderFor(contentType ?? ""), maxBytes, signal);
   if (html === null) return { status: "too_large" };
 
   return {

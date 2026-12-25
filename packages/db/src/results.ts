@@ -1,5 +1,6 @@
-import { sql } from "drizzle-orm";
+import { inArray, sql } from "drizzle-orm";
 import { CHECK_INTERVAL, type Database } from "./lease.ts";
+import { sources } from "./schema.ts";
 
 export interface UnchangedSource {
   id: number;
@@ -67,4 +68,10 @@ export async function saveFailures(db: Database, failed: FailedSource[]): Promis
       AS failed(id bigint, lease timestamptz, reason text, "failCount" integer, status source_status, "waitSeconds" integer)
     WHERE sources.id = failed.id AND sources.lease_until = failed.lease
   `);
+}
+
+// Remembers when robots.txt last allowed a page.
+export async function saveRobotsChecks(db: Database, sourceIds: number[]): Promise<void> {
+  if (sourceIds.length === 0) return;
+  await db.update(sources).set({ robotsCheckedAt: sql`now()` }).where(inArray(sources.id, sourceIds));
 }

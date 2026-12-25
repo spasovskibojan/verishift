@@ -9,6 +9,7 @@ const store = vi.hoisted(() => ({
   claimDueSources: vi.fn(),
   saveUnchanged: vi.fn(),
   saveFailures: vi.fn(),
+  saveRobotsChecks: vi.fn(),
   finishRun: vi.fn(),
 }));
 vi.mock("@verishift/db", () => store);
@@ -20,6 +21,7 @@ const failed = (reason: string, kind: Failure["kind"] = "other", isFetched = fal
   status: "failed",
   failure: { kind, reason, retryAfterSeconds: null },
   isFetched,
+  isRobotsAllowed: false,
   subrequests: 1,
 });
 
@@ -33,9 +35,9 @@ describe("runTick", () => {
   it("saves every kind of result, also when one check crashes", async () => {
     claim([1, 2, 3, 4, 5, 6]);
     const results: Record<number, CheckResult> = {
-      1: { status: "unchanged", etag: '"a"', lastModified: null, subrequests: 1 },
-      2: { status: "baseline", subrequests: 4 },
-      3: { status: "candidate", subrequests: 5 },
+      1: { status: "unchanged", etag: '"a"', lastModified: null, subrequests: 1, isRobotsAllowed: false },
+      2: { status: "baseline", subrequests: 4, isRobotsAllowed: false },
+      3: { status: "candidate", subrequests: 5, isRobotsAllowed: false },
       4: failed("no_prices", "other", true),
       5: failed("timeout", "no_answer"),
     };
@@ -67,14 +69,20 @@ describe("runTick", () => {
     const sources = [1, 2, 3, 4, 5].map((id) => ({ id, lease: "x", candidate }) as ClaimedSource);
     store.claimDueSources.mockResolvedValue(sources);
     const results: Record<number, CheckResult> = {
-      1: { status: "confirmed", subrequests: 1 },
-      2: { status: "unchanged", etag: null, lastModified: null, subrequests: 1 },
-      3: { status: "candidate", subrequests: 1 },
-      4: { status: "unstable", subrequests: 1 },
+      1: { status: "confirmed", subrequests: 1, isRobotsAllowed: false },
+      2: { status: "unchanged", etag: null, lastModified: null, subrequests: 1, isRobotsAllowed: false },
+      3: { status: "candidate", subrequests: 1, isRobotsAllowed: false },
+      4: { status: "unstable", subrequests: 1, isRobotsAllowed: false },
       5: failed("timeout", "no_answer"),
     };
     await runTick(db, async ({ id }) => results[id]!);
     expect(store.finishRun.mock.calls[0]![3]).toMatchObject({ confirmed: 1, noise: 3, changed: 1, failed: 1 });
+  });
+
+  it("remembers which sites allowed us", async () => {
+    claim([1, 2, 3]);
+    await runTick(db, async ({ id }) => ({ ...failed("http_500"), isRobotsAllowed: id !== 2 }));
+    expect(store.saveRobotsChecks).toHaveBeenCalledExactlyOnceWith(db, [1, 3]);
   });
 
   it("marks the run as failed when crashes left no page checked", async () => {
@@ -123,7 +131,7 @@ describe("runTick", () => {
       const run = runTick(db, ({ id }) =>
         id === 1
           ? new Promise<never>(() => {})
-          : Promise.resolve({ status: "unchanged", etag: null, lastModified: null, subrequests: 1 }),
+          : Promise.resolve({ status: "unchanged", etag: null, lastModified: null, subrequests: 1, isRobotsAllowed: false }),
       );
       await vi.advanceTimersByTimeAsync(60_000);
       await run;
@@ -146,7 +154,7 @@ describe("runTick", () => {
     ["the results can't be saved", () => { claim([1]); store.saveUnchanged.mockRejectedValue(new Error("Neon is down")); }],
   ])("marks the run as failed and reports the error when %s", async (_name, arrange) => {
     arrange();
-    const check = async (): Promise<CheckResult> => ({ status: "unchanged", etag: null, lastModified: null, subrequests: 1 });
+    const check = async (): Promise<CheckResult> => ({ status: "unchanged", etag: null, lastModified: null, subrequests: 1, isRobotsAllowed: false });
     await expect(runTick(db, check)).rejects.toThrow("Neon is down");
     expect(store.finishRun).toHaveBeenCalledExactlyOnceWith(db, 5, "failed", expect.objectContaining({ error: "Neon is down" }));
   });

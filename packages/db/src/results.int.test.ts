@@ -1,6 +1,6 @@
 import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { saveFailures, saveUnchanged } from "./results.ts";
+import { saveFailures, saveRobotsChecks, saveUnchanged } from "./results.ts";
 import { finishRun, startRun } from "./runs.ts";
 import { changes, runs, snapshots, sources } from "./schema.ts";
 import { hasRawPage, type NewVersion, replaceBaseline, saveUnstable, saveVersion } from "./snapshots.ts";
@@ -307,6 +307,14 @@ describe.skipIf(!devUrl)("saving results on Neon dev", { timeout: 60_000 }, () =
 
     expect(await readSource(id)).toMatchObject({ baseline: "a" });
     expect((await readVersions(id)).map(({ rawKey }) => rawKey)).toEqual(["raw/a", null]);
+  });
+
+  it("remembers when robots.txt was read", async () => {
+    const [one, two] = [await addSource(), await addSource()];
+    await saveRobotsChecks(db, []);
+    await saveRobotsChecks(db, [one]);
+    const read = async (id: number) => (await db.select({ at: sources.robotsCheckedAt }).from(sources).where(eq(sources.id, id)))[0]!.at;
+    expect([await read(one), await read(two)]).toEqual([expect.any(Date), null]);
   });
 
   it("closes a run, and one that never finished", async () => {
