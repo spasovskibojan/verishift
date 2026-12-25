@@ -1,6 +1,7 @@
 import type { ClaimedSource, HttpDatabase } from "@verishift/db";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { CheckResult } from "./check.ts";
+import type { Failure } from "./state.ts";
 import { runTick } from "./tick.ts";
 
 const store = vi.hoisted(() => ({
@@ -13,7 +14,14 @@ const store = vi.hoisted(() => ({
 vi.mock("@verishift/db", () => store);
 
 const db = {} as HttpDatabase;
-const claim = (ids: number[]) => store.claimDueSources.mockResolvedValue(ids.map((id) => ({ id, lease: `lease ${id}`, candidate: null }) as ClaimedSource));
+const claim = (ids: number[]) => store.claimDueSources.mockResolvedValue(ids.map((id) => ({ id, lease: `lease ${id}`, candidate: null, failCount: 1 }) as ClaimedSource));
+
+const failed = (reason: string, kind: Failure["kind"] = "other", isFetched = false): CheckResult => ({
+  status: "failed",
+  failure: { kind, reason, retryAfterSeconds: null },
+  isFetched,
+  subrequests: 1,
+});
 
 beforeEach(() => {
   vi.resetAllMocks();
@@ -28,8 +36,8 @@ describe("runTick", () => {
       1: { status: "unchanged", etag: '"a"', lastModified: null, subrequests: 1 },
       2: { status: "baseline", subrequests: 4 },
       3: { status: "candidate", subrequests: 5 },
-      4: { status: "failed", reason: "no_prices", isFetched: true, subrequests: 1 },
-      5: { status: "failed", reason: "timeout", isFetched: false, subrequests: 1 },
+      4: failed("no_prices", "other", true),
+      5: failed("timeout", "no_answer"),
     };
     await runTick(db, async ({ id }) => {
       if (id === 6) throw new Error("Durable Object exceeded its CPU time limit");
@@ -38,9 +46,9 @@ describe("runTick", () => {
 
     expect(store.saveUnchanged).toHaveBeenCalledExactlyOnceWith(db, [{ id: 1, lease: "lease 1", etag: '"a"', lastModified: null }]);
     expect(store.saveFailures).toHaveBeenCalledExactlyOnceWith(db, [
-      { id: 4, lease: "lease 4", reason: "no_prices", isCrash: false },
-      { id: 5, lease: "lease 5", reason: "timeout", isCrash: false },
-      { id: 6, lease: "lease 6", reason: "crashed", isCrash: true },
+      { id: 4, lease: "lease 4", reason: "no_prices", failCount: 2, status: null, waitSeconds: 86_400 },
+      { id: 5, lease: "lease 5", reason: "timeout", failCount: 2, status: null, waitSeconds: 86_400 },
+      { id: 6, lease: "lease 6", reason: "crashed", failCount: 1, status: null, waitSeconds: 21_600 },
     ]);
     expect(store.finishRun).toHaveBeenCalledExactlyOnceWith(db, 5, "succeeded", {
       claimed: 6,
@@ -63,7 +71,7 @@ describe("runTick", () => {
       2: { status: "unchanged", etag: null, lastModified: null, subrequests: 1 },
       3: { status: "candidate", subrequests: 1 },
       4: { status: "unstable", subrequests: 1 },
-      5: { status: "failed", reason: "timeout", isFetched: false, subrequests: 1 },
+      5: failed("timeout", "no_answer"),
     };
     await runTick(db, async ({ id }) => results[id]!);
     expect(store.finishRun.mock.calls[0]![3]).toMatchObject({ confirmed: 1, noise: 3, changed: 1, failed: 1 });
@@ -73,15 +81,58 @@ describe("runTick", () => {
     claim([1, 2]);
     await runTick(db, async ({ id }) => {
       if (id === 1) throw new Error("KV PUT failed: 429");
-      return { status: "failed", reason: "timeout", isFetched: false, subrequests: 1 };
+      return failed("timeout", "no_answer");
     });
     expect(store.finishRun).toHaveBeenCalledExactlyOnceWith(db, 5, "failed", expect.objectContaining({ fetched: 0, failed: 2 }));
   });
 
   it("doesn't blame the run when the pages themselves fail", async () => {
     claim([1]);
-    await runTick(db, async () => ({ status: "failed", reason: "http_500", isFetched: false, subrequests: 1 }));
+    await runTick(db, async () => failed("http_500"));
     expect(store.finishRun).toHaveBeenCalledExactlyOnceWith(db, 5, "succeeded", expect.objectContaining({ failed: 1 }));
+  });
+
+  describe("an outage on our side", () => {
+    const savedFailures = () => store.saveFailures.mock.calls[0]![1];
+
+    it("counts against no page when none of them answers", async () => {
+      claim([1, 2, 3]);
+      await runTick(db, async ({ id }) => {
+        if (id === 3) throw new Error("Durable Object reset");
+        return failed("timeout", "no_answer");
+      });
+      expect(savedFailures()).toMatchObject([1, 2, 3].map((id) => ({ id, failCount: 1, status: null, waitSeconds: 21_600 })));
+      const error = expect.stringMatching(/^No page answered.*\nSource 3: Durable Object reset$/s);
+      expect(store.finishRun).toHaveBeenCalledExactlyOnceWith(db, 5, "failed", expect.objectContaining({ error }));
+    });
+
+    it.each([
+      ["one page answers, even with an error", [1, 2, 3], failed("http_500")],
+      ["only two pages were due", [1, 2], failed("timeout", "no_answer")],
+    ])("isn't assumed when %s", async (_name, ids, last) => {
+      claim(ids);
+      await runTick(db, async ({ id }) => (id === ids.length ? last : failed("timeout", "no_answer")));
+      expect(savedFailures()).toMatchObject(ids.map((id) => ({ id, failCount: 2 })));
+    });
+  });
+
+  it("gives up on a check that hangs, and saves the others", async () => {
+    vi.useFakeTimers();
+    try {
+      claim([1, 2]);
+      const run = runTick(db, ({ id }) =>
+        id === 1
+          ? new Promise<never>(() => {})
+          : Promise.resolve({ status: "unchanged", etag: null, lastModified: null, subrequests: 1 }),
+      );
+      await vi.advanceTimersByTimeAsync(60_000);
+      await run;
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(store.saveUnchanged.mock.calls[0]![1]).toMatchObject([{ id: 2 }]);
+    expect(store.saveFailures.mock.calls[0]![1]).toMatchObject([{ id: 1, reason: "crashed", failCount: 1 }]);
+    expect(store.finishRun.mock.calls[0]![3]).toMatchObject({ error: "Source 1: No result after 60 s" });
   });
 
   it("closes the run when nothing is due", async () => {

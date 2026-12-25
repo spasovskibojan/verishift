@@ -11,10 +11,15 @@ import {
   type UnchangedSource,
 } from "@verishift/db";
 import type { CheckResult } from "./check.ts";
+import { decideFailure, ignoreFailure } from "./state.ts";
 
 export type CheckFn = (source: ClaimedSource) => Promise<CheckResult>;
 
 const MAX_ERROR_LENGTH = 1_000;
+// One hanging check must not hold back the results of the others.
+const CHECK_DEADLINE_MS = 60_000;
+// So many pages without one answer means that the problem is ours.
+const MIN_PAGES_FOR_OUTAGE = 3;
 
 // One run: claims the due pages, checks each one on its own and saves what the checks found.
 export async function runTick(db: HttpDatabase, check: CheckFn): Promise<void> {
@@ -34,7 +39,7 @@ export async function runTick(db: HttpDatabase, check: CheckFn): Promise<void> {
   try {
     const claimed = await claimDueSources(db);
     summary.claimed = claimed.length;
-    await saveResults(db, claimed, await Promise.allSettled(claimed.map(check)), summary);
+    await saveResults(db, claimed, await Promise.allSettled(claimed.map((source) => withDeadline(check(source)))), summary);
     // The pages failed too, but the crashes are ours: an outage must not look like a good run.
     status = summary.error !== null && summary.fetched === 0 ? "failed" : "succeeded";
   } catch (error) {
@@ -52,22 +57,25 @@ async function saveResults(
 ): Promise<void> {
   const unchanged: UnchangedSource[] = [];
   const failed: FailedSource[] = [];
-  const crashes: string[] = [];
+  const errors: string[] = [];
+  const isOutage = results.length >= MIN_PAGES_FOR_OUTAGE && results.every(hasNoAnswer);
 
   results.forEach((result, index) => {
-    const { id, lease, candidate } = claimed[index]!;
+    const { id, lease, candidate, failCount } = claimed[index]!;
     if (result.status === "rejected") {
-      failed.push({ id, lease, reason: "crashed", isCrash: true });
-      crashes.push(`Source ${id}: ${messageOf(result.reason)}`);
+      failed.push({ id, lease, reason: "crashed", ...ignoreFailure(failCount) });
+      errors.push(`Source ${id}: ${messageOf(result.reason)}`);
       console.error(`Source ${id} crashed: ${messageOf(result.reason)}`);
       return;
     }
 
     const check = result.value;
-    console.log(JSON.stringify({ source: id, status: check.status, reason: "reason" in check ? check.reason : undefined }));
+    console.log(JSON.stringify({ source: id, status: check.status, reason: "failure" in check ? check.failure.reason : undefined }));
     summary.subrequests += check.subrequests;
     if (check.status === "failed") {
-      failed.push({ id, lease, reason: check.reason, isCrash: false });
+      const { failure } = check;
+      const decision = isOutage ? ignoreFailure(failCount) : decideFailure(failure, failCount);
+      failed.push({ id, lease, reason: failure.reason, ...decision });
       if (check.isFetched) summary.fetched++;
       return;
     }
@@ -79,8 +87,26 @@ async function saveResults(
   });
 
   summary.failed = failed.length;
-  if (crashes.length > 0) summary.error = crashes.join("\n").slice(0, MAX_ERROR_LENGTH);
+  if (isOutage) errors.unshift("No page answered, so the failures don't count");
+  if (errors.length > 0) summary.error = errors.join("\n").slice(0, MAX_ERROR_LENGTH);
   await Promise.all([saveUnchanged(db, unchanged), saveFailures(db, failed)]);
+}
+
+function hasNoAnswer(result: PromiseSettledResult<CheckResult>): boolean {
+  if (result.status === "rejected") return true;
+  return result.value.status === "failed" && result.value.failure.kind === "no_answer";
+}
+
+async function withDeadline<T>(work: Promise<T>): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const deadline = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`No result after ${CHECK_DEADLINE_MS / 1000} s`)), CHECK_DEADLINE_MS);
+  });
+  try {
+    return await Promise.race([work, deadline]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 function messageOf(error: unknown): string {

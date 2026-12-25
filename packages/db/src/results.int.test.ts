@@ -71,6 +71,8 @@ describe.skipIf(!devUrl)("saving results on Neon dev", { timeout: 60_000 }, () =
     return rows;
   };
 
+  const failure = { failCount: 1, status: null, waitSeconds: 6 * 3600 };
+
   const readChanges = (sourceId: number) =>
     db
       .select({
@@ -212,14 +214,14 @@ describe.skipIf(!devUrl)("saving results on Neon dev", { timeout: 60_000 }, () =
     expect((await saveVersion(db, newVersion(id, "b", old, { outcome: "confirmed" }))).isSaved).toBe(false);
     await saveUnstable(db, { id, lease: old });
     await saveUnchanged(db, [{ id, lease: old, etag: null, lastModified: null }]);
-    await saveFailures(db, [{ id, lease: old, reason: "timeout", isCrash: false }]);
+    await saveFailures(db, [{ ...failure, id, lease: old, reason: "timeout" }]);
     expect([await readSource(id), await readChanges(id), await readVersions(id)]).toEqual(before);
   });
 
   it("saves unchanged sources together, each with its own validators", async () => {
     const [one, two] = [await addSource(), await addSource()];
     for (const id of [one, two]) await saveBaseline(id, "a");
-    await saveFailures(db, [{ id: one, lease: await reserve(one), reason: "timeout", isCrash: false }]);
+    await saveFailures(db, [{ ...failure, id: one, lease: await reserve(one), reason: "timeout" }]);
     await db.update(snapshots).set({ lastSeenAt: new Date(0) }).where(eq(snapshots.sourceId, one));
 
     await saveUnchanged(db, [
@@ -234,26 +236,38 @@ describe.skipIf(!devUrl)("saving results on Neon dev", { timeout: 60_000 }, () =
   });
 
   it("moves failed sources to the back of the queue and keeps their baseline", async () => {
-    const id = await addSource({ failCount: 1 });
+    const id = await addSource();
     await saveBaseline(id, "a");
-    await saveFailures(db, [{ id, lease: await reserve(id), reason: "http_500", isCrash: false }]);
-    await saveFailures(db, [{ id, lease: await reserve(id), reason: "it's \"quoted\"", isCrash: false }]);
+    await saveFailures(db, [{ ...failure, id, lease: await reserve(id), reason: "it's \"quoted\"", failCount: 2, waitSeconds: 86_400 }]);
     expect(await readSource(id)).toEqual({
-      status: "active", reason: "it's \"quoted\"", failCount: 2, streak: 0, etag: '"a"', lease: null, baseline: "a", minutes: 360,
+      status: "active", reason: "it's \"quoted\"", failCount: 2, streak: 0, etag: '"a"', lease: null, baseline: "a", minutes: 1440,
     });
   });
 
-  it("doesn't count our own crash against the page", async () => {
-    const id = await addSource({ failCount: 1 });
-    await saveFailures(db, [{ id, lease: await reserve(id), reason: "crashed", isCrash: true }]);
-    expect(await readSource(id)).toMatchObject({ failCount: 1, reason: "crashed", lease: null, minutes: 360 });
+  it("gives each failed page its own status, and a good answer makes it active again", async () => {
+    const ids = await company.addSources(Array.from({ length: 3 }, () => ({ status: "unstable" as const, leaseUntil: new Date(Date.now() + 300_000) })));
+    const statuses = [null, "blocked", "dead"] as const;
+    const failures = await Promise.all(
+      ids.map(async (id, i) => ({ ...failure, id, lease: await reserve(id), reason: "http_403", status: statuses[i]!, failCount: i })),
+    );
+    await saveFailures(db, failures);
+    const saved = await Promise.all(ids.map(readSource));
+    expect(saved.map(({ status, failCount }) => [status, failCount])).toEqual([["unstable", 0], ["blocked", 1], ["dead", 2]]);
+
+    await saveBaseline(ids[1]!, "a");
+    expect(await readSource(ids[1]!)).toMatchObject({ status: "active", reason: null, failCount: 0 });
+    for (const goodAnswer of [() => save(ids[1]!, "b"), async () => saveUnchanged(db, [{ id: ids[1]!, lease: await reserve(ids[1]!), etag: null, lastModified: null }])]) {
+      await saveFailures(db, [{ ...failure, id: ids[1]!, lease: await reserve(ids[1]!), reason: "http_429", status: "blocked" }]);
+      await goodAnswer();
+      expect(await readSource(ids[1]!)).toMatchObject({ status: "active", reason: null, failCount: 0 });
+    }
   });
 
   it("doesn't mark a page as failed when it was saved and only the answer got lost", async () => {
     const id = await addSource();
     const lease = await reserve(id);
     await saveVersion(db, newVersion(id, "a", lease, { outcome: "baseline" }));
-    await saveFailures(db, [{ id, lease, reason: "crashed", isCrash: true }]);
+    await saveFailures(db, [{ ...failure, id, lease, reason: "crashed" }]);
     expect(await readSource(id)).toMatchObject({ reason: null, baseline: "a" });
   });
 

@@ -81,7 +81,7 @@ describe.skipIf(!devUrl)("claimDueSources on Neon dev", { timeout: 60_000 }, () 
   });
 
   it("returns a new source without a baseline", async () => {
-    const [id] = await company.addSources([{}]);
+    const [id] = await company.addSources([{ failCount: 2 }]);
     expect(await claimDueSources(db, 1)).toEqual([
       {
         id,
@@ -92,6 +92,7 @@ describe.skipIf(!devUrl)("claimDueSources on Neon dev", { timeout: 60_000 }, () 
         baseline: null,
         candidate: null,
         candidateStreak: 0,
+        failCount: 2,
       },
     ]);
   });

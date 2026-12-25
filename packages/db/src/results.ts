@@ -12,8 +12,10 @@ export interface FailedSource {
   id: number;
   lease: string;
   reason: string;
-  // Our own failure, not the page's, so it must not count towards "dead".
-  isCrash: boolean;
+  failCount: number;
+  // Null keeps the status the page has.
+  status: "blocked" | "dead" | null;
+  waitSeconds: number;
 }
 
 // One query for all pages of a run, however many there are. An open candidate was only noise: the page shows its
@@ -56,11 +58,13 @@ export async function saveFailures(db: Database, failed: FailedSource[]): Promis
   if (failed.length === 0) return;
   await db.execute(sql`
     UPDATE sources
-    SET fail_count = fail_count + CASE WHEN failed."isCrash" THEN 0 ELSE 1 END,
+    SET fail_count = failed."failCount",
+      status = coalesce(failed.status, sources.status),
       status_reason = failed.reason,
-      next_check_at = now() + ${CHECK_INTERVAL},
+      next_check_at = now() + make_interval(secs => failed."waitSeconds"),
       lease_until = NULL
-    FROM jsonb_to_recordset(${JSON.stringify(failed)}::jsonb) AS failed(id bigint, lease timestamptz, reason text, "isCrash" boolean)
+    FROM jsonb_to_recordset(${JSON.stringify(failed)}::jsonb)
+      AS failed(id bigint, lease timestamptz, reason text, "failCount" integer, status source_status, "waitSeconds" integer)
     WHERE sources.id = failed.id AND sources.lease_until = failed.lease
   `);
 }

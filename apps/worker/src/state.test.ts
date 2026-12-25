@@ -1,6 +1,6 @@
 import { CANON_VERSION } from "@verishift/core";
 import { describe, expect, it } from "vitest";
-import { type ContentDecision, decideContent, type SeenContent } from "./state.ts";
+import { type ContentDecision, decideContent, decideFailure, type Failure, type FailureDecision, type SeenContent } from "./state.ts";
 
 const candidate = (contentHash: string, canonVersion = CANON_VERSION) => ({ contentHash, canonVersion });
 
@@ -35,5 +35,31 @@ describe("decideContent", () => {
     ],
   ])("%s", (_name, fields, decision) => {
     expect(decideContent(seen(fields))).toEqual(decision);
+  });
+});
+
+describe("decideFailure", () => {
+  const HOUR = 3600;
+  const timeout: Failure = { kind: "no_answer", reason: "timeout", retryAfterSeconds: null };
+  const refused = (retryAfterSeconds: number | null = null): Failure => ({ kind: "refused", reason: "http_429", retryAfterSeconds });
+
+  it.each<[string, Failure, number, FailureDecision]>([
+    ["the first failure", timeout, 0, { failCount: 1, status: null, waitSeconds: 6 * HOUR }],
+    ["the second in a row", timeout, 1, { failCount: 2, status: null, waitSeconds: 24 * HOUR }],
+    ["the third in a row", timeout, 2, { failCount: 3, status: "dead", waitSeconds: 24 * HOUR }],
+    ["a page that a person brought back without resetting the count", timeout, 3, { failCount: 4, status: "dead", waitSeconds: 24 * HOUR }],
+    ["a refusal", refused(), 0, { failCount: 1, status: "blocked", waitSeconds: 24 * HOUR }],
+    ["a refusal with a short Retry-After", refused(60), 0, { failCount: 1, status: "blocked", waitSeconds: 24 * HOUR }],
+    ["a refusal with a long Retry-After", refused(48 * HOUR), 1, { failCount: 2, status: "blocked", waitSeconds: 48 * HOUR + 300 }],
+    ["a refusal with an endless Retry-After", refused(1e12), 0, { failCount: 1, status: "blocked", waitSeconds: 7 * 24 * HOUR }],
+    ["the third refusal", refused(), 2, { failCount: 3, status: "dead", waitSeconds: 24 * HOUR }],
+    [
+      "a 503 that asks for more time",
+      { kind: "other", reason: "http_503", retryAfterSeconds: 10 * HOUR },
+      0,
+      { failCount: 1, status: null, waitSeconds: 10 * HOUR + 300 },
+    ],
+  ])("%s", (_name, failure, previousFailures, decision) => {
+    expect(decideFailure(failure, previousFailures)).toEqual(decision);
   });
 });

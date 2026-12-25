@@ -1,8 +1,16 @@
 import { CANON_VERSION } from "@verishift/core";
-import type { Candidate } from "@verishift/db";
+import type { Candidate, FailedSource } from "@verishift/db";
 
 // A page that shows something new on this many checks in a row changes on every load.
 const MAX_CANDIDATE_STREAK = 3;
+
+const MAX_FAILURES = 3;
+const HOUR = 3600;
+const FIRST_WAIT = 6 * HOUR;
+const LONG_WAIT = 24 * HOUR;
+const MAX_WAIT = 7 * LONG_WAIT;
+// A claim takes pages up to 5 minutes early, and that would be too soon for a Retry-After.
+const CLAIM_TOLERANCE = 5 * 60;
 
 export interface SeenContent {
   contentHash: string;
@@ -28,4 +36,29 @@ export function decideContent({ contentHash, baselineHash, candidate, candidateS
 
   const streak = candidateStreak + 1;
   return streak < MAX_CANDIDATE_STREAK ? { outcome: "candidate", streak } : { outcome: "unstable" };
+}
+
+export interface Failure {
+  // "refused" is the site's 403 or 429, "no_answer" a timeout or a network error.
+  kind: "refused" | "no_answer" | "other";
+  reason: string;
+  retryAfterSeconds: number | null;
+}
+
+export type FailureDecision = Pick<FailedSource, "failCount" | "status" | "waitSeconds">;
+
+// The third failure in a row stops the checks of a page until a person brings it back.
+export function decideFailure({ kind, retryAfterSeconds }: Failure, previousFailures: number): FailureDecision {
+  const failCount = previousFailures + 1;
+  const wait = failCount === 1 && kind !== "refused" ? FIRST_WAIT : LONG_WAIT;
+  const requestedWait = retryAfterSeconds === null ? 0 : retryAfterSeconds + CLAIM_TOLERANCE;
+  const waitSeconds = Math.min(Math.max(wait, requestedWait), MAX_WAIT);
+
+  if (failCount >= MAX_FAILURES) return { failCount, status: "dead", waitSeconds };
+  return { failCount, status: kind === "refused" ? "blocked" : null, waitSeconds };
+}
+
+// Our own failure must not count towards "dead".
+export function ignoreFailure(previousFailures: number): FailureDecision {
+  return { failCount: previousFailures, status: null, waitSeconds: FIRST_WAIT };
 }

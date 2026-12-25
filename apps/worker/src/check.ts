@@ -19,10 +19,11 @@ import {
   saveVersion,
 } from "@verishift/db";
 import { deleteRaw, getRaw, putRaw } from "./raw.ts";
-import { decideContent } from "./state.ts";
+import { decideContent, type Failure } from "./state.ts";
 
 // One KV read and one database call.
 const RECLEAN_CALLS = 2;
+const REFUSED_STATUSES = new Set([403, 429]);
 
 export interface CheckDependencies {
   db: HttpDatabase;
@@ -34,7 +35,7 @@ type CheckOutcome =
   // Nothing was written: the tick saves all unchanged sources in one query.
   | { status: "unchanged"; etag: string | null; lastModified: string | null }
   | { status: "baseline" | "candidate" | "confirmed" | "unstable" }
-  | { status: "failed"; reason: string; isFetched: boolean };
+  | { status: "failed"; failure: Failure; isFetched: boolean };
 
 export type CheckResult = CheckOutcome & { subrequests: number };
 
@@ -49,11 +50,14 @@ export async function checkSource(source: ClaimedSource, { db, raw, fetch }: Che
   if (page.status === "not_modified") {
     return { status: "unchanged", etag: source.etag, lastModified: source.lastModified, subrequests };
   }
-  if (page.status !== "ok") return { status: "failed", reason: failureReason(page), isFetched: false, subrequests };
+  if (page.status !== "ok") return { status: "failed", failure: failureOf(page), isFetched: false, subrequests };
 
   const blocks = canonicalize(page.html);
   const quality = checkQuality(blocks);
-  if (!quality.useful) return { status: "failed", reason: quality.reason, isFetched: true, subrequests };
+  if (!quality.useful) {
+    const failure: Failure = { kind: "other", reason: quality.reason, retryAfterSeconds: null };
+    return { status: "failed", failure, isFetched: true, subrequests };
+  }
 
   const { contentHash, blockHashes } = await fingerprint(blocks);
   const { etag, lastModified } = page;
@@ -119,17 +123,25 @@ async function recleanBaseline(
   return { contentHash, blockHashes };
 }
 
-function failureReason(page: Exclude<FetchPageResult, { status: "ok" | "not_modified" }>): string {
+function failureOf(page: Exclude<FetchPageResult, { status: "ok" | "not_modified" }>): Failure {
+  const failure = (reason: string, kind: Failure["kind"] = "other"): Failure => ({ kind, reason, retryAfterSeconds: null });
+
   switch (page.status) {
     case "http_error":
-      return `http_${page.httpStatus}`;
+      return {
+        kind: REFUSED_STATUSES.has(page.httpStatus) ? "refused" : "other",
+        reason: `http_${page.httpStatus}`,
+        retryAfterSeconds: page.retryAfterSeconds,
+      };
     case "redirected":
-      return `redirected: ${page.location}`;
+      return failure(`redirected: ${page.location}`);
     case "blocked":
-      return `blocked_url: ${page.reason}`;
+      return failure(`blocked_url: ${page.reason}`);
+    case "timeout":
+      return failure("timeout", "no_answer");
     case "network_error":
-      return `network_error: ${page.message}`;
+      return failure(`network_error: ${page.message}`, "no_answer");
     default:
-      return page.status;
+      return failure(page.status);
   }
 }

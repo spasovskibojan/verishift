@@ -2,6 +2,7 @@ import { CANON_VERSION, canonicalize, fingerprint } from "@verishift/core";
 import type { ClaimedSource, HttpDatabase } from "@verishift/db";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { checkSource } from "./check.ts";
+import type { Failure } from "./state.ts";
 
 const store = vi.hoisted(() => ({
   hasRawPage: vi.fn(),
@@ -27,6 +28,7 @@ const source = (fields: Partial<ClaimedSource> = {}): ClaimedSource => ({
   baseline: { id: 1, contentHash: "other", canonVersion: CANON_VERSION, rawKey: "raw/7/baseline.html", blockHashes: ["old"] },
   candidate: null,
   candidateStreak: 0,
+  failCount: 0,
   ...fields,
 });
 
@@ -228,16 +230,34 @@ describe("checkSource: a baseline of an older cleaner", () => {
 });
 
 describe("checkSource: failures write nothing", () => {
-  it.each<[string, boolean, Response]>([
-    ["no_prices", true, html(`<h1>Pricing</h1><p>Contact sales</p>${filler}`)],
-    ["too_short", true, html("<p>$20</p>")],
-    ["http_500", false, new Response("", { status: 500 })],
-    ["not_html", false, html("{}", { "Content-Type": "application/json" })],
-    ["redirected: https://other.com/", false, new Response(null, { status: 301, headers: { Location: "https://other.com/" } })],
-    ["blocked_url: ip_literal", false, new Response(null, { status: 302, headers: { Location: "http://127.0.0.1/" } })],
-  ])("%s", async (reason, isFetched, response) => {
+  it.each<[string, Failure["kind"], boolean, Response]>([
+    ["no_prices", "other", true, html(`<h1>Pricing</h1><p>Contact sales</p>${filler}`)],
+    ["too_short", "other", true, html("<p>$20</p>")],
+    ["http_500", "other", false, new Response("", { status: 500 })],
+    ["http_403", "refused", false, new Response("", { status: 403 })],
+    ["http_429", "refused", false, new Response("", { status: 429 })],
+    ["not_html", "other", false, html("{}", { "Content-Type": "application/json" })],
+    ["redirected: https://other.com/", "other", false, new Response(null, { status: 301, headers: { Location: "https://other.com/" } })],
+    ["blocked_url: ip_literal", "other", false, new Response(null, { status: 302, headers: { Location: "http://127.0.0.1/" } })],
+  ])("%s", async (reason, kind, isFetched, response) => {
     const { result } = await check(source(), response);
-    expect(result).toEqual({ status: "failed", reason, isFetched, subrequests: 1 });
+    expect(result).toEqual({ status: "failed", failure: { kind, reason, retryAfterSeconds: null }, isFetched, subrequests: 1 });
     expectNothingWritten();
+  });
+
+  it("passes on how long the site wants us to wait", async () => {
+    const { result } = await check(source(), new Response("", { status: 429, headers: { "Retry-After": "7200" } }));
+    expect(result).toMatchObject({ failure: { kind: "refused", retryAfterSeconds: 7200 } });
+  });
+
+  it.each([
+    ["network_error: connection lost", new Error("connection lost")],
+    ["timeout", null],
+  ])("tells a missing answer from a bad one: %s", async (reason, error) => {
+    if (!error) vi.spyOn(AbortSignal, "timeout").mockReturnValue(AbortSignal.abort());
+    const fetch = vi.fn().mockRejectedValue(error ?? new Error("aborted"));
+    const result = await checkSource(source(), { db, raw: kv as unknown as KVNamespace, fetch });
+    vi.restoreAllMocks();
+    expect(result).toMatchObject({ status: "failed", failure: { kind: "no_answer", reason } });
   });
 });
