@@ -16,7 +16,9 @@ const LOCATION = { locationHint: "weur" } as const;
 
 // Runs one page check. A normal Worker call is stopped at 10 ms of CPU on the free plan, and a page needs up to 90.
 export class Checker extends DurableObject<Env> {
-  check(source: ClaimedSource): Promise<CheckResult> {
+  async check(source: ClaimedSource): Promise<CheckResult> {
+    // Links the CPU time in Workers Logs to a page.
+    console.log(JSON.stringify({ source: source.id, location: await currentLocation() }));
     return checkSource(source, { db: connect(this.env.DATABASE_URL), raw: this.env.RAW, fetch });
   }
 }
@@ -28,6 +30,17 @@ export class Ticker extends DurableObject<Env> {
     return runTick(connect(DATABASE_URL), async (source) =>
       CHECKER.get(CHECKER.idFromName(String(source.id)), LOCATION).check(source),
     );
+  }
+}
+
+// Temporary, until the location of the checks is written down in ADR-001.
+async function currentLocation(): Promise<string | null> {
+  try {
+    const response = await fetch("https://www.cloudflare.com/cdn-cgi/trace", { signal: AbortSignal.timeout(2_000) });
+    const trace = await response.text();
+    return ["colo", "loc"].map((key) => new RegExp(`^${key}=(.*)$`, "m").exec(trace)?.[1]).join(" ");
+  } catch {
+    return null;
   }
 }
 

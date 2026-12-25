@@ -15,12 +15,14 @@ VerishiftBot/0.1 (+https://github.com/spasovskibojan/verishift/blob/main/docs/bo
 ## What it reads
 
 - Public pricing pages, from a list that a person reviews. It doesn't crawl the rest of your site.
-- Each page about 4 times a day, plus one extra check when something changed.
+- Each page about 4 times a day, plus one or two extra checks when something changed. After an error we wait longer, and after three errors in a row we stop.
 - HTML only, up to 4 MB per page. It doesn't run scripts, log in or fill in forms.
 
 ## robots.txt
 
 We read your robots.txt and terms before we add a page. If they ask bots to stay out, we stay out.
+
+After that we read your robots.txt again every 3 days. If it no longer allows `VerishiftBot` (or `*`) to read the page, we stop before we download it, and only a person can start the checks again.
 
 ## What we store
 

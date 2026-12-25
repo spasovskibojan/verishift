@@ -22,6 +22,7 @@ A bad source URL or a redirect could point the fetcher at an internal address (S
 - One 10 s timeout covers all hops and the body.
 - The 4 MB limit counts decompressed bytes while streaming, so a compression bomb is cut off early.
 - Only `text/html` is read. Scripts are never executed.
+- `robots.txt` goes through the same function with two exceptions: any content type is accepted, and a redirect may lead to another domain. The guard still checks every hop, and the file is only searched for rules, never stored.
 
 ## Known limits
 - DNS names that resolve to a private IP are not caught, because the guard never resolves DNS. This is acceptable for a fixed, reviewed source list. It has to be revisited before users can add their own URLs.
