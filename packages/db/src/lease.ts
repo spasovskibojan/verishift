@@ -38,6 +38,7 @@ export interface ClaimedSource {
 
 // Reserves due pages for one run. SKIP LOCKED passes over rows that another run is reserving right
 // now, and the lease keeps them reserved after its transaction ends. A crashed run loses it after 10 min.
+// Rechecks go first: with more due pages than places they would wait for another tick.
 // The 5 min of tolerance: next_check_at is set seconds after a tick, so the page would miss the next one.
 export async function claimDueSources(db: Database, limit = CLAIM_LIMIT): Promise<ClaimedSource[]> {
   const { rows } = (await db.execute(sql`
@@ -48,7 +49,7 @@ export async function claimDueSources(db: Database, limit = CLAIM_LIMIT): Promis
         AND (lease_until IS NULL OR lease_until < now())
         AND kind = 'pricing'
         AND status <> 'dead'
-      ORDER BY next_check_at
+      ORDER BY (candidate_streak > 0) DESC, next_check_at
       LIMIT ${limit}
       FOR UPDATE SKIP LOCKED
     ), claimed AS (

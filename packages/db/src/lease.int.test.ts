@@ -98,6 +98,14 @@ describe.skipIf(!devUrl)("claimDueSources on Neon dev", { timeout: 60_000 }, () 
     ]);
   });
 
+  it("takes a recheck before pages that have waited longer", async () => {
+    const ids = await company.addSources([{}, {}, { candidateStreak: 1 }]);
+    const first = await claimDueSources(db, 1);
+    const others = await claimDueSources(db, 2);
+    expect(first.map(({ id }) => id)).toEqual([ids[2]]);
+    expect(sorted(others.map(({ id }) => id))).toEqual(ids.slice(0, 2));
+  });
+
   it("asks for robots.txt again after a week", async () => {
     const hoursAgo = [null, 167, 169];
     await company.addSources(hoursAgo.map((hours) => ({ robotsCheckedAt: hours === null ? null : inMinutes(-hours * 60) })));
