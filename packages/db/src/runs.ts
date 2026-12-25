@@ -6,6 +6,8 @@ export interface RunSummary {
   claimed: number;
   fetched: number;
   changed: number;
+  confirmed: number;
+  noise: number;
   failed: number;
   subrequests: number;
   error: string | null;

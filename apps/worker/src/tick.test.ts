@@ -13,7 +13,7 @@ const store = vi.hoisted(() => ({
 vi.mock("@verishift/db", () => store);
 
 const db = {} as HttpDatabase;
-const claim = (ids: number[]) => store.claimDueSources.mockResolvedValue(ids.map((id) => ({ id }) as ClaimedSource));
+const claim = (ids: number[]) => store.claimDueSources.mockResolvedValue(ids.map((id) => ({ id, lease: `lease ${id}`, candidate: null }) as ClaimedSource));
 
 beforeEach(() => {
   vi.resetAllMocks();
@@ -27,7 +27,7 @@ describe("runTick", () => {
     const results: Record<number, CheckResult> = {
       1: { status: "unchanged", etag: '"a"', lastModified: null, subrequests: 1 },
       2: { status: "baseline", subrequests: 4 },
-      3: { status: "changed", subrequests: 5 },
+      3: { status: "candidate", subrequests: 5 },
       4: { status: "failed", reason: "no_prices", isFetched: true, subrequests: 1 },
       5: { status: "failed", reason: "timeout", isFetched: false, subrequests: 1 },
     };
@@ -36,20 +36,37 @@ describe("runTick", () => {
       return results[id]!;
     });
 
-    expect(store.saveUnchanged).toHaveBeenCalledExactlyOnceWith(db, [{ id: 1, etag: '"a"', lastModified: null }]);
+    expect(store.saveUnchanged).toHaveBeenCalledExactlyOnceWith(db, [{ id: 1, lease: "lease 1", etag: '"a"', lastModified: null }]);
     expect(store.saveFailures).toHaveBeenCalledExactlyOnceWith(db, [
-      { id: 4, reason: "no_prices", isCrash: false },
-      { id: 5, reason: "timeout", isCrash: false },
-      { id: 6, reason: "crashed", isCrash: true },
+      { id: 4, lease: "lease 4", reason: "no_prices", isCrash: false },
+      { id: 5, lease: "lease 5", reason: "timeout", isCrash: false },
+      { id: 6, lease: "lease 6", reason: "crashed", isCrash: true },
     ]);
     expect(store.finishRun).toHaveBeenCalledExactlyOnceWith(db, 5, "succeeded", {
       claimed: 6,
       fetched: 4,
       changed: 1,
+      confirmed: 0,
+      noise: 0,
       failed: 3,
       subrequests: 12,
       error: "Source 6: Durable Object exceeded its CPU time limit",
     });
+  });
+
+  it("counts confirmed changes, and candidates that turned out to be noise", async () => {
+    const candidate = { contentHash: "b", canonVersion: 2 };
+    const sources = [1, 2, 3, 4, 5].map((id) => ({ id, lease: "x", candidate }) as ClaimedSource);
+    store.claimDueSources.mockResolvedValue(sources);
+    const results: Record<number, CheckResult> = {
+      1: { status: "confirmed", subrequests: 1 },
+      2: { status: "unchanged", etag: null, lastModified: null, subrequests: 1 },
+      3: { status: "candidate", subrequests: 1 },
+      4: { status: "unstable", subrequests: 1 },
+      5: { status: "failed", reason: "timeout", isFetched: false, subrequests: 1 },
+    };
+    await runTick(db, async ({ id }) => results[id]!);
+    expect(store.finishRun.mock.calls[0]![3]).toMatchObject({ confirmed: 1, noise: 3, changed: 1, failed: 1 });
   });
 
   it("marks the run as failed when crashes left no page checked", async () => {

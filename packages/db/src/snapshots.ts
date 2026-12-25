@@ -1,9 +1,12 @@
 import type { Block } from "@verishift/core";
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import type { HttpDatabase } from "./database.ts";
+import { CHECK_INTERVAL } from "./lease.ts";
 import { snapshots, sources } from "./schema.ts";
 
 const KEPT_RAW_PAGES = 2;
+const RECHECK_INTERVAL = sql`interval '30 minutes'`;
+const UNSTABLE_INTERVAL = sql`interval '7 days'`;
 
 export interface VersionKey {
   sourceId: number;
@@ -12,6 +15,12 @@ export interface VersionKey {
 }
 
 export interface NewVersion extends VersionKey {
+  // The lease of the claimed source: without it nothing is saved.
+  lease: string;
+  outcome: "baseline" | "candidate" | "confirmed";
+  candidateStreak: number;
+  // Hashes of the blocks that are only in the baseline or only in this version.
+  changedBlocks: string[];
   blocks: Block[];
   blockHashes: string[];
   // Null when the version already has its stored HTML.
@@ -20,43 +29,65 @@ export interface NewVersion extends VersionKey {
   lastModified: string | null;
 }
 
+export interface SavedVersion {
+  // False when the lease was gone, because the check came too late or ran twice.
+  isSaved: boolean;
+  // Stored pages that no version points to any more.
+  staleKeys: string[];
+}
+
 export async function hasRawPage(db: HttpDatabase, version: VersionKey): Promise<boolean> {
   const [row] = await db.select({ rawKey: snapshots.rawKey }).from(snapshots).where(isVersion(version));
   return Boolean(row?.rawKey);
 }
 
-// Saves one version of a page in one transaction, safe to repeat. The first version of a source becomes
-// its baseline. Returns the keys of stored pages that no version points to any more.
-export async function saveVersion(db: HttpDatabase, version: NewVersion): Promise<string[]> {
-  const { sourceId, canonVersion, contentHash, blocks, blockHashes, rawKey, etag, lastModified } = version;
+// Saves one version of a page in one transaction. An open candidate is confirmed by the same version and closed as
+// noise by any other one.
+export async function saveVersion(db: HttpDatabase, version: NewVersion): Promise<SavedVersion> {
+  const { sourceId, lease, outcome, canonVersion, contentHash, blocks, blockHashes, rawKey, etag, lastModified } = version;
+  const isLeased = hasLease(sourceId, lease);
+  const isBaseline = outcome !== "candidate";
+  const versionId = sql`(SELECT ${snapshots.id} FROM ${snapshots} WHERE ${isVersion(version)})`;
 
-  const [, , , pruned] = await db.batch([
-    db
-      .insert(snapshots)
-      .values({ sourceId, canonVersion, contentHash, blocks, blockHashes, rawKey, origin: "live", httpStatus: 200 })
-      .onConflictDoUpdate({
-        target: [snapshots.sourceId, snapshots.canonVersion, snapshots.contentHash],
-        set: { lastSeenAt: sql`now()`, rawKey: sql`coalesce(${snapshots.rawKey}, excluded.raw_key)` },
-      }),
-    // The validators belong to the baseline, so they are saved only together with it.
+  const [locked, , , , , pruned] = await db.batch([
+    // Locked until the end, so the lease can't change between the queries below.
+    db.execute(sql`SELECT id FROM sources WHERE ${isLeased} FOR UPDATE`),
+    db.execute(sql`
+      INSERT INTO snapshots (source_id, origin, http_status, canon_version, content_hash, blocks, block_hashes, raw_key)
+      SELECT id, 'live'::snapshot_origin, 200, ${canonVersion}::integer, ${contentHash},
+        ${JSON.stringify(blocks)}::jsonb, ${JSON.stringify(blockHashes)}::jsonb, ${rawKey}
+      FROM sources WHERE ${isLeased}
+      ON CONFLICT (source_id, canon_version, content_hash)
+        DO UPDATE SET last_seen_at = now(), raw_key = coalesce(snapshots.raw_key, excluded.raw_key)
+    `),
+    db.execute(sql`
+      UPDATE changes SET state = ${outcome === "confirmed" ? "confirmed" : "ab_flip"}::change_state
+      FROM sources
+      WHERE ${isLeased} AND changes.source_id = sources.id AND changes.state = 'candidate'
+    `),
+    db.execute(sql`
+      INSERT INTO changes (source_id, prev_snapshot_id, new_snapshot_id, recheck_at, changed_blocks)
+      SELECT id, baseline_snapshot_id, ${versionId}, now() + ${RECHECK_INTERVAL}, ${JSON.stringify(version.changedBlocks)}::jsonb
+      FROM sources WHERE ${isLeased} AND ${outcome === "candidate"}::boolean
+    `),
     db
       .update(sources)
       .set({
-        baselineSnapshotId: sql`(SELECT ${snapshots.id} FROM ${snapshots} WHERE ${isVersion(version)})`,
-        etag,
-        lastModified,
-      })
-      .where(and(eq(sources.id, sourceId), isNull(sources.baselineSnapshotId))),
-    db
-      .update(sources)
-      .set({
-        nextCheckAt: sql`now() + interval '6 hours'`,
+        // The validators belong to the baseline, so they are saved only together with it.
+        ...(isBaseline ? { baselineSnapshotId: versionId, etag, lastModified } : {}),
+        // An unstable page stays unstable until one of its changes is confirmed.
+        ...(isBaseline
+          ? { status: "active" as const, statusReason: null }
+          : {
+              status: sql`CASE WHEN ${sources.status} = 'unstable' THEN ${sources.status} ELSE 'active' END`,
+              statusReason: sql`CASE WHEN ${sources.status} = 'unstable' THEN ${sources.statusReason} END`,
+            }),
+        candidateStreak: version.candidateStreak,
+        nextCheckAt: sql`now() + ${isBaseline ? CHECK_INTERVAL : RECHECK_INTERVAL}`,
         leaseUntil: null,
         failCount: 0,
-        status: "active",
-        statusReason: null,
       })
-      .where(eq(sources.id, sourceId)),
+      .where(isLeased),
     db.execute<{ raw_key: string }>(sql`
       WITH latest AS (
         SELECT id FROM snapshots
@@ -76,7 +107,27 @@ export async function saveVersion(db: HttpDatabase, version: NewVersion): Promis
       UPDATE snapshots SET raw_key = NULL FROM stale WHERE snapshots.id = stale.id RETURNING stale.raw_key
     `),
   ]);
-  return pruned.rows.map((row) => row.raw_key);
+  return { isSaved: locked.rows.length > 0, staleKeys: pruned.rows.map((row) => row.raw_key) };
+}
+
+// A page that changes on every load stores nothing more and is tried again after a week.
+export async function saveUnstable(db: HttpDatabase, { id, lease }: { id: number; lease: string }): Promise<void> {
+  await db.execute(sql`
+    WITH updated AS (
+      UPDATE sources
+      SET status = 'unstable',
+        status_reason = 'changes_on_every_check',
+        candidate_streak = 0,
+        next_check_at = now() + ${UNSTABLE_INTERVAL},
+        lease_until = NULL,
+        fail_count = 0
+      WHERE ${hasLease(id, lease)}
+      RETURNING id
+    )
+    UPDATE changes SET state = 'ab_flip'
+    FROM updated
+    WHERE changes.source_id = updated.id AND changes.state = 'candidate'
+  `);
 }
 
 export interface RecleanedBaseline extends VersionKey {
@@ -119,4 +170,8 @@ function isVersion({ sourceId, canonVersion, contentHash }: VersionKey) {
     eq(snapshots.canonVersion, canonVersion),
     eq(snapshots.contentHash, contentHash),
   );
+}
+
+function hasLease(sourceId: number, lease: string) {
+  return sql`sources.id = ${sourceId} AND sources.lease_until = ${lease}::timestamptz`;
 }

@@ -1,4 +1,5 @@
 import { Pool } from "@neondatabase/serverless";
+import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/neon-serverless";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { claimDueSources } from "./lease.ts";
@@ -82,13 +83,26 @@ describe.skipIf(!devUrl)("claimDueSources on Neon dev", { timeout: 60_000 }, () 
   it("returns a new source without a baseline", async () => {
     const [id] = await company.addSources([{}]);
     expect(await claimDueSources(db, 1)).toEqual([
-      { id, url: expect.stringContaining(company.name), etag: null, lastModified: null, baseline: null, hasOpenCandidate: false },
+      {
+        id,
+        url: expect.stringContaining(company.name),
+        lease: expect.any(String),
+        etag: null,
+        lastModified: null,
+        baseline: null,
+        candidate: null,
+        candidateStreak: 0,
+      },
     ]);
   });
 
-  it("returns the baseline and says whether a candidate is open", async () => {
-    const [id] = await company.addSources([{}]);
-    const version = { sourceId: id!, canonVersion: 3, contentHash: "a", blocks: [], blockHashes: [], rawKey: "raw/a" };
+  it("returns the baseline and the open candidate", async () => {
+    const lease = inMinutes(10);
+    const [id] = await company.addSources([{ leaseUntil: lease }]);
+    const version = {
+      sourceId: id!, lease: lease.toISOString(), outcome: "baseline" as const, candidateStreak: 0, changedBlocks: [],
+      canonVersion: 3, contentHash: "a", blocks: [], blockHashes: ["x", "y"], rawKey: "raw/a",
+    };
     await saveVersion(db, { ...version, etag: '"a"', lastModified: "Tue, 22 Dec 2026 10:00:00 GMT" });
     const claimAgain = async () => {
       const client = await pool.connect();
@@ -106,13 +120,17 @@ describe.skipIf(!devUrl)("claimDueSources on Neon dev", { timeout: 60_000 }, () 
       id,
       etag: '"a"',
       lastModified: "Tue, 22 Dec 2026 10:00:00 GMT",
-      baseline: { id: expect.any(Number), contentHash: "a", canonVersion: 3, rawKey: "raw/a" },
-      hasOpenCandidate: false,
+      baseline: { id: expect.any(Number), contentHash: "a", canonVersion: 3, rawKey: "raw/a", blockHashes: ["x", "y"] },
+      candidate: null,
     });
 
     const { rows } = await db.execute<{ id: string }>(`SELECT id FROM snapshots WHERE source_id = ${id}`);
     const snapshotId = Number(rows[0]!.id);
     await db.insert(changes).values({ sourceId: id!, prevSnapshotId: snapshotId, newSnapshotId: snapshotId, changedBlocks: [] });
-    expect(await claimAgain()).toMatchObject({ hasOpenCandidate: true });
+    expect(await claimAgain()).toMatchObject({ candidate: { contentHash: "a", canonVersion: 3 } });
+    for (const state of ["confirmed", "ab_flip", "historical"] as const) {
+      await db.update(changes).set({ state }).where(eq(changes.sourceId, id!));
+      expect(await claimAgain()).toMatchObject({ candidate: null });
+    }
   });
 });

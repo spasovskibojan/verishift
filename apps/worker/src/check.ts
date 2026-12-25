@@ -2,9 +2,11 @@ import {
   CANON_VERSION,
   canonicalize,
   checkQuality,
+  compareBlocks,
   type FetchFn,
   type FetchPageResult,
   fetchPage,
+  type Fingerprint,
   fingerprint,
 } from "@verishift/core";
 import {
@@ -13,9 +15,11 @@ import {
   type HttpDatabase,
   hasRawPage,
   replaceBaseline,
+  saveUnstable,
   saveVersion,
 } from "@verishift/db";
 import { deleteRaw, getRaw, putRaw } from "./raw.ts";
+import { decideContent } from "./state.ts";
 
 // One KV read and one database call.
 const RECLEAN_CALLS = 2;
@@ -29,7 +33,7 @@ export interface CheckDependencies {
 type CheckOutcome =
   // Nothing was written: the tick saves all unchanged sources in one query.
   | { status: "unchanged"; etag: string | null; lastModified: string | null }
-  | { status: "baseline" | "changed" }
+  | { status: "baseline" | "candidate" | "confirmed" | "unstable" }
   | { status: "failed"; reason: string; isFetched: boolean };
 
 export type CheckResult = CheckOutcome & { subrequests: number };
@@ -37,7 +41,7 @@ export type CheckResult = CheckOutcome & { subrequests: number };
 // Checks one page. Safe to run twice, because Cloudflare may repeat a call.
 export async function checkSource(source: ClaimedSource, { db, raw, fetch }: CheckDependencies): Promise<CheckResult> {
   // A 304 only means "same as the baseline" when the validators and the cleaner are the baseline's.
-  const canUseValidators = !source.hasOpenCandidate && source.baseline?.canonVersion === CANON_VERSION;
+  const canUseValidators = source.candidate === null && source.baseline?.canonVersion === CANON_VERSION;
   const validators = canUseValidators ? { etag: source.etag, lastModified: source.lastModified } : {};
   const page = await fetchPage(source.url, { fetch, ...validators });
   let { subrequests } = page;
@@ -53,23 +57,44 @@ export async function checkSource(source: ClaimedSource, { db, raw, fetch }: Che
 
   const { contentHash, blockHashes } = await fingerprint(blocks);
   const { etag, lastModified } = page;
-  let baselineHash = source.baseline?.contentHash;
+  let baseline: Fingerprint | null = source.baseline;
   if (source.baseline && source.baseline.canonVersion !== CANON_VERSION) {
-    baselineHash = await recleanBaseline(source.id, source.baseline, { db, raw });
+    baseline = await recleanBaseline(source.id, source.baseline, { db, raw });
     subrequests += RECLEAN_CALLS;
   }
-  if (baselineHash === contentHash) {
-    return { status: "unchanged", etag, lastModified, subrequests };
+
+  const { candidate, candidateStreak } = source;
+  const decision = decideContent({ contentHash, baselineHash: baseline?.contentHash ?? null, candidate, candidateStreak });
+  if (decision.outcome === "unchanged") return { status: "unchanged", etag, lastModified, subrequests };
+  if (decision.outcome === "unstable") {
+    await saveUnstable(db, source);
+    return { status: "unstable", subrequests: subrequests + 1 };
   }
 
   const version = { sourceId: source.id, canonVersion: CANON_VERSION, contentHash };
   const isStored = await hasRawPage(db, version);
   const rawKey = isStored ? null : await putRaw(raw, { sourceId: source.id, fetchedAt: new Date(), html: page.html });
-  const staleKeys = await saveVersion(db, { ...version, blocks, blockHashes, rawKey, etag, lastModified });
+  const { removed, added } = compareBlocks(baseline?.blockHashes ?? [], blockHashes);
+  const { isSaved, staleKeys } = await saveVersion(db, {
+    ...version,
+    lease: source.lease,
+    outcome: decision.outcome,
+    candidateStreak: decision.outcome === "candidate" ? decision.streak : 0,
+    changedBlocks: [...removed, ...added],
+    blocks,
+    blockHashes,
+    rawKey,
+    etag,
+    lastModified,
+  });
+  if (!isSaved) {
+    if (rawKey) await deleteRaw(raw, [rawKey]);
+    throw new Error("The reservation of the page was gone, so nothing was saved");
+  }
   await deleteRaw(raw, staleKeys);
 
   const storageCalls = 2 + (isStored ? 0 : 1) + staleKeys.length;
-  return { status: source.baseline ? "changed" : "baseline", subrequests: subrequests + storageCalls };
+  return { status: decision.outcome, subrequests: subrequests + storageCalls };
 }
 
 // After a cleaner update the old and the new text can't be compared. Without this step every page would look changed.
@@ -77,7 +102,7 @@ async function recleanBaseline(
   sourceId: number,
   baseline: Baseline,
   { db, raw }: Pick<CheckDependencies, "db" | "raw">,
-): Promise<string> {
+): Promise<Fingerprint> {
   const html = baseline.rawKey && (await getRaw(raw, baseline.rawKey));
   if (!html) throw new Error(`Raw page of baseline ${baseline.id} is missing`);
 
@@ -91,7 +116,7 @@ async function recleanBaseline(
     blocks,
     blockHashes,
   });
-  return contentHash;
+  return { contentHash, blockHashes };
 }
 
 function failureReason(page: Exclude<FetchPageResult, { status: "ok" | "not_modified" }>): string {
