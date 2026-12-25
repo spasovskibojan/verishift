@@ -102,14 +102,25 @@ Four cron ticks on Workers Free, one first check for each of the 30 pages. `cpuT
 - Nothing was stopped: all 34 invocations ended with `ok`. All 30 sites answered the Worker and have a baseline.
 - **Risk:** the cron tick has a 10 ms limit and two of four ticks were over it (12 and 20 ms). If a tick is stopped, its pages are free again after the 10-minute lease and the next tick closes its `runs` row as failed. **Decision (24 Dec 2026):** the tick runs in its own Durable Object (`Ticker`), and the cron only calls it.
 - After the move to `Ticker` (16:00 tick, nothing due): the cron used under 1 ms and `Ticker` 20 ms, both `ok`.
-- These are first checks, which also store the page. Unchanged pages are not measured in production yet.
-- The log stream doesn't name the page of a check or its location, so CPU of the largest pages and the location are still open.
+- These are first checks, which also store the page.
+
+Regular checks on 25 Dec 2026, nearly all with their first robots.txt request (24 checks of 23 pages, three runs):
+
+| Part | Runs | Min | Median | p95 | Max |
+|---|---|---|---|---|---|
+| Page check (Durable Object) | 24 | 3 | 22 | 53 | 61 |
+| Tick (Durable Object) | 3 | 10 | 18 | – | 29 |
+| Cron | 3 | <1 | <1 | – | <1 |
+
+- Largest pages: GitHub Copilot 61 ms, Zapier 53 ms, Synthesia 4 ms (it answered 304). Papermark is not measured yet.
+- Location: always western Europe (London, Amsterdam, Paris, Madrid, Marseille, Lisbon), but not always the same city. The outgoing address counts as US, so sites that choose prices by country may show us US prices.
 
 ## Consequences for the plan
 - R2 needs a card (confirmed in the dashboard) → KV: raw HTML goes to KV only when `content_hash` is new (≤ 1,000 writes/day, 1 GB total), without gzip.
 - Storage rule: Postgres keeps the clean text of every version. KV keeps the full HTML of the latest two versions per page, plus the baseline and any open candidate. Pages average 750 KB, so 1 GB holds about 1,400. The Wayback backfill stops at ~900 KV writes/day. D1, Neon, B2 and GitHub were considered and rejected on 21 Dec (second database, shared space, extra vendor, public content).
 - Cleaner updates: when `CANON_VERSION` goes up, the next check cleans the baseline's stored HTML again and makes that the baseline, without a change row. So an update never looks like a change, and a real change is still found. Rolling back works the same way, but only to versions from d7eac9e on: older ones would report every page as changed.
 - A change counts only when the same new content is seen on two checks in a row, 30 min apart. Until then it is a `candidate`. A page that shows its baseline again closes it as `ab_flip`. Three different versions in a row make the page `unstable`: it stores nothing more and is tried again after 7 days. One recheck can't filter out a test that shows two versions at random: it lets half of them through. None of the 30 pages did that in the first 90 checks. If `ab_flip` rows appear, add a second recheck.
+- Rechecks are claimed before all other pages. Otherwise a run with more than 8 due pages delays them by 30 min (seen on 25 Dec).
 - Every result is saved only while the page still has the lease of that check, so a late or repeated check writes nothing.
 - Failures: the next check comes after 6 h, then after 24 h, and the third failure in a row makes the page `dead`. 403 and 429 make it `blocked` and wait 24 h. A longer `Retry-After` is respected, up to 7 days. A forbidden page (robots.txt, read every 7 days; RFC 9309 recommends at most 24 h, so a new rule can be noticed up to a week late) is `dead` at once.
 - Crashes don't raise `fail_count`, and neither do timeouts when at least 3 pages were checked and none answered. Such a run is saved as `failed`. A check gets at most 60 s.
@@ -129,7 +140,7 @@ Four cron ticks on Workers Free, one first check for each of the 30 pages. `cpuT
 | Check | Owner | When |
 |---|---|---|
 | KV storage under 70% of 1 GB; if not, move raw pages to R2 (card) or D1 | Maintainer | weekly from week 2, and before the Wayback backfill |
-| Location of the checks and CPU of the largest pages (needs a log line with both) | Maintainer | at the next deploy |
+| CPU of a Papermark check | Maintainer | at the next recording |
 | Cron ticks stopped for CPU (`exceededCpu`) | Maintainer | weekly |
 
 ## Approved libraries
