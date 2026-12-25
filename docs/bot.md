@@ -22,7 +22,7 @@ VerishiftBot/0.1 (+https://github.com/spasovskibojan/verishift/blob/main/docs/bo
 
 We read your robots.txt and terms before we add a page. If they ask bots to stay out, we stay out.
 
-After that we read your robots.txt again every 3 days. If it no longer allows `VerishiftBot` (or `*`) to read the page, we stop before we download it, and only a person can start the checks again.
+After that we read your robots.txt again every 7 days. If it no longer allows `VerishiftBot` (or `*`) to read the page, we stop before we download it, and only a person can start the checks again.
 
 ## What we store
 

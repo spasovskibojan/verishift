@@ -2,7 +2,7 @@ import { sql } from "drizzle-orm";
 import type { PgDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
 
 export const CLAIM_LIMIT = 8;
-const ROBOTS_INTERVAL = sql`interval '3 days'`;
+const ROBOTS_INTERVAL = sql`interval '7 days'`;
 export const CHECK_INTERVAL = sql`interval '6 hours'`;
 
 // Works with the HTTP driver in the Worker and inside a transaction in the tests.

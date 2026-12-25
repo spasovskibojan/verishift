@@ -98,8 +98,8 @@ describe.skipIf(!devUrl)("claimDueSources on Neon dev", { timeout: 60_000 }, () 
     ]);
   });
 
-  it("asks for robots.txt again after three days", async () => {
-    const hoursAgo = [null, 71, 73];
+  it("asks for robots.txt again after a week", async () => {
+    const hoursAgo = [null, 167, 169];
     await company.addSources(hoursAgo.map((hours) => ({ robotsCheckedAt: hours === null ? null : inMinutes(-hours * 60) })));
     const claimed = await claimDueSources(db, 3);
     expect(claimed.sort((a, b) => a.id - b.id).map(({ isRobotsCheckDue }) => isRobotsCheckDue)).toEqual([true, false, true]);
