@@ -1,6 +1,7 @@
 import type { Block } from "./canonicalize.ts";
 import { withoutMatches } from "./multiset.ts";
 import { normalizeText } from "./normalize.ts";
+import { findPlans } from "./page-sections.ts";
 
 export interface Fingerprint {
   contentHash: string;
@@ -17,8 +18,11 @@ export async function fingerprint(blocks: readonly Block[]): Promise<Fingerprint
       return sha256(JSON.stringify([heading, text, normalized[index - 1]?.heading ?? ""]));
     }),
   );
-  // Sorted, so a page that only reshuffles its blocks keeps its fingerprint.
-  const contentHash = await sha256([...blockHashes].sort().join("\n"));
+  // Sorted, so a page that only reshuffles its footnotes or reviews keeps its fingerprint. Only the order of the plans
+  // counts: a feature that moves behind another plan belongs to that plan.
+  const isInPlans = findPlans(blocks);
+  const plans = blockHashes.filter((_, index) => isInPlans[index]);
+  const contentHash = await sha256([...[...blockHashes].sort(), "plans", ...plans].join("\n"));
   return { contentHash, blockHashes };
 }
 

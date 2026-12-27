@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { fingerprint } from "./blocks.ts";
 import type { Block } from "./canonicalize.ts";
 import { summarizeChange } from "./summarize-change.ts";
 
@@ -66,9 +67,11 @@ describe("summarizeChange: a reviewer's important changes", () => {
     ["fair use added", [starter, block("Growth", "$79", "Unlimited chats")], [starter, block("Growth", "$79", "Unlimited chats, fair use applies")]],
     ["attribute price", [starter, block("Prices in attributes", "Starter: 19 USD")], [starter, block("Prices in attributes", "Starter: 29 USD")]],
     ["swap hidden behind other feature", [block("Compare", "Solo", "Studio", "$19", "$49")], [block("Compare", "Solo", "Studio", "$49", "$19", "SCIM")]],
-  ])("%s", (_name, before, after) => {
+  ])("%s", async (_name, before, after) => {
     expect(summarizeChange(before, after).isImportant).toBe(true);
     expect(summarizeChange(after, before).isImportant).toBe(true);
+    // Without another fingerprint nobody would ever compare the two.
+    expect((await fingerprint(before)).contentHash).not.toBe((await fingerprint(after)).contentHash);
   });
 });
 
@@ -96,12 +99,27 @@ describe("summarizeChange: plans that are easy to miss", () => {
     ["a limit that reads like a total", [block("Team", "$39", "1,000+ images generated")], [block("Team", "$39", "500+ images generated")]],
     ["a limit after join", [block("Team", "$39", "Join 5 workspaces")], [block("Team", "$39", "Join 3 workspaces")]],
     ["a number in words", [solo, ...faq, block("Can I invite guests?", "You can invite two guests.")], [solo, ...faq, block("Can I invite guests?", "You can invite one guest.")]],
+    ["a feature for another plan, in the FAQ",
+      [solo, studio, ...faq, block("Who can use SSO?", "SSO works on Studio.")],
+      [solo, studio, ...faq, block("Who can use SSO?", "SSO works on Solo.")]],
+    ["a feature that a plan without a price lost, in the FAQ",
+      [solo, block("Business", "Custom"), ...faq, block("Who can use SSO?", "SSO works on Business.")],
+      [solo, block("Business", "Custom"), ...faq, block("Who can use SSO?", "SSO works.")]],
+    ["a feature that stands before the price", [block("Solo", "MCP", "API"), block("$19", "per month")], [block("Solo", "API"), block("$19", "per month")]],
+    ["a feature under a question about the plan", [solo, block("What is included?", "SSO", "Chat")], [solo, block("What is included?", "SSO")]],
+    ["a feature of all plans after the FAQ", [solo, ...faq, block("All plans", "SSO", "Chat")], [solo, ...faq, block("All plans", "SSO")]],
+    ["contact sales in a table after the FAQ",
+      [solo, studio, ...faq, block("Support", "Solo", "Studio", "Contact sales")],
+      [solo, studio, ...faq, block("Support", "Solo", "Studio")]],
+    ["contact sales as a heading", [solo, block("Contact sales", "")], [solo]],
     ["other rights to the output",
       [solo, ...faq, block("Do I own it?", "You own everything you create.")],
       [solo, ...faq, block("Do I own it?", "Output is for personal use only.")]],
-  ])("%s", (_name, before, after) => {
+  ])("%s", async (_name, before, after) => {
     expect(summarizeChange(before, after).isImportant).toBe(true);
     expect(summarizeChange(after, before).isImportant).toBe(true);
+    // Without another fingerprint nobody would ever compare the two.
+    expect((await fingerprint(before)).contentHash).not.toBe((await fingerprint(after)).contentHash);
   });
 });
 

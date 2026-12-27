@@ -86,7 +86,8 @@ function isOtherTopic(heading: string): boolean {
 // Plans go from the first price to the FAQ. A price or the name of a plan starts them again. Reviews, customers and
 // single questions between them are left out. An unknown section counts as a part of the plans: a useless alert is better than a
 // missed change.
-function findPlans(blocks: readonly Block[]): boolean[] {
+// The page fingerprint depends on this: a change here needs a new CANON_VERSION.
+export function findPlans(blocks: readonly Block[]): boolean[] {
   const priced = blocks.map(isPriced);
   // Without headings a banner with an offer looks like a plan. It counts only on a page that has no better one.
   const hasPricedHeading = blocks.some(({ heading }, index) => heading && priced[index]);

@@ -5,7 +5,7 @@ import { scanHtml } from "./html-scan.ts";
 import { hasPrice } from "./quality.ts";
 
 // Raise it whenever the same HTML would give different blocks or fingerprints.
-export const CANON_VERSION = 2;
+export const CANON_VERSION = 3;
 
 export interface Block {
   heading: string;

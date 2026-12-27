@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { compareBlocks, fingerprint } from "./blocks.ts";
-import { canonicalize } from "./canonicalize.ts";
+import { CANON_VERSION, canonicalize } from "./canonicalize.ts";
 
 const hash = (html: string) => fingerprint(canonicalize(html));
 
@@ -40,9 +40,21 @@ describe("fingerprint", () => {
     expect((await hash(page().replace(".99", ".49"))).contentHash).not.toBe(contentHash);
   });
 
-  it("ignores the order of the blocks", async () => {
-    const [free, pro] = ["<h2>Free</h2><p>$0</p>", "<h2>Pro</h2><p>$20</p>"];
-    expect((await hash(free + pro)).contentHash).toBe((await hash(pro + free)).contentHash);
+  it("ignores the order of the blocks outside the plans", async () => {
+    const pro = "<h2>Pro</h2><p>$20</p><h2>FAQ</h2><p>Ask us.</p>";
+    const [safe, cancel] = ["<h3>Is it safe?</h3><p>Yes.</p>", "<h3>Can I cancel?</h3><p>Any time.</p>"];
+    expect((await hash(pro + safe + cancel)).contentHash).toBe((await hash(pro + cancel + safe)).contentHash);
+  });
+
+  it("notices when a feature with its text moves to another plan", async () => {
+    const [team, sso, enterprise] = ["<h2>Team</h2><p>$40</p>", "<h3>SSO</h3><p>Log in with Okta.</p>", "<h2>Enterprise</h2><p>Custom</p>"];
+    expect((await hash(team + sso + enterprise)).contentHash).not.toBe((await hash(team + enterprise + sso)).contentHash);
+  });
+
+  // When this fails, the fingerprint of every saved page is different: raise CANON_VERSION and update both values.
+  it("keeps the fingerprint of a page within one cleaner version", async () => {
+    const { contentHash } = await hash("<h2>Pro</h2><p>$20</p><h3>SSO</h3><p>Log in with Okta.</p><h2>FAQ</h2><p>Ask us.</p>");
+    expect([CANON_VERSION, contentHash]).toEqual([3, "ddc4b23d70daa92abd22f98687e3b4d4807c30bfc9ffae6725dea0fd155cc980"]);
   });
 
   it("notices when two plans swap their prices", async () => {

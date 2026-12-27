@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { fingerprint } from "./blocks.ts";
 import { type Block, canonicalize } from "./canonicalize.ts";
 import { summarizeChange } from "./summarize-change.ts";
 
@@ -69,9 +70,11 @@ describe("summarizeChange: important changes", () => {
     ["one of two equal lines", [block("Compare", "Pro", "Team", "$20", "SSO", "SSO")], [block("Compare", "Pro", "Team", "$20", "SSO")]],
     ["a price in a heading", [block("Team for $40", "SSO")], [block("Team for $45", "SSO")]],
     ["another way to charge", farFromPlans(block("Questions", "Extra credits are billed monthly.")), farFromPlans(block("Questions", "Extra credits are prepaid in packs."))],
-  ])("%s", (_name, before, after) => {
+  ])("%s", async (_name, before, after) => {
     expect(summarizeChange(before, after).isImportant).toBe(true);
     expect(summarizeChange(after, before).isImportant).toBe(true);
+    // Without another fingerprint nobody would ever compare the two.
+    expect((await fingerprint(before)).contentHash).not.toBe((await fingerprint(after)).contentHash);
   });
 });
 
@@ -126,6 +129,11 @@ describe("summarizeChange: what changed", () => {
   it("shows a value with the name of its row, not with the value before it", () => {
     const table = (mark: string) => [block("Compare", "SAML", mark, "✓", "SCIM", "—", "✓")];
     expect(summarizeChange(table("—"), table("✓")).sections).toEqual([{ heading: "Compare", removed: ["SAML —"], added: ["SAML ✓"] }]);
+  });
+
+  it("shows a price without a plan name that could be the wrong one", () => {
+    const table = (price: string) => [block("Compare", "Pro", "Team", price, "$40")];
+    expect(summarizeChange(table("$20"), table("$25")).sections[0]).toMatchObject({ removed: ["$20"], added: ["$25"] });
   });
 
   it("shows swapped prices next to another change", () => {
