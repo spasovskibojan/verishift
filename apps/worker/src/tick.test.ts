@@ -52,7 +52,7 @@ describe("runTick", () => {
       { id: 5, lease: "lease 5", reason: "timeout", failCount: 2, status: null, waitSeconds: 86_400 },
       { id: 6, lease: "lease 6", reason: "crashed", failCount: 1, status: null, waitSeconds: 21_600 },
     ]);
-    expect(store.finishRun).toHaveBeenCalledExactlyOnceWith(db, 5, "succeeded", {
+    expect(store.finishRun).toHaveBeenCalledExactlyOnceWith(db, 5, "failed", {
       claimed: 6,
       fetched: 4,
       changed: 1,
@@ -93,6 +93,21 @@ describe("runTick", () => {
     });
     expect(store.finishRun).toHaveBeenCalledExactlyOnceWith(db, 5, "failed", expect.objectContaining({ fetched: 0, failed: 2 }));
     expect(result).toBe("failed");
+  });
+
+  it("marks the run as failed when one check crashed, because nothing else shows it", async () => {
+    claim([1, 2]);
+    const result = await runTick(db, async ({ id }) => {
+      if (id === 1) throw new Error("KV PUT failed: 429");
+      return { status: "unchanged", etag: null, lastModified: null, subrequests: 1, isRobotsAllowed: false };
+    });
+    expect(result).toBe("failed");
+  });
+
+  it("fails when the results can't be saved", async () => {
+    claim([1]);
+    store.saveFailures.mockRejectedValueOnce(new Error("Neon is down"));
+    await expect(runTick(db, async () => failed("http_500"))).rejects.toThrow("Neon is down");
   });
 
   it("doesn't blame the run when the pages themselves fail", async () => {

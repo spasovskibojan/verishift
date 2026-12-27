@@ -42,8 +42,8 @@ export async function runTick(db: HttpDatabase, check: CheckFn): Promise<RunResu
     const claimed = await claimDueSources(db);
     summary.claimed = claimed.length;
     await saveResults(db, claimed, await Promise.allSettled(claimed.map((source) => withDeadline(check(source)))), summary);
-    // The pages failed too, but the crashes are ours: an outage must not look like a good run.
-    status = summary.error !== null && summary.fetched === 0 ? "failed" : "succeeded";
+    // Crashes and outages are ours. They don't count against the pages, so only the run can show them.
+    status = summary.error === null ? "succeeded" : "failed";
   } catch (error) {
     // Logged first: when the database is down, the next line throws too and would hide it.
     console.error(`Run ${runId} failed: ${messageOf(error)}`);
