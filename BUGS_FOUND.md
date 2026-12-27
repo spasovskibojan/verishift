@@ -1,0 +1,54 @@
+# Bugs found
+
+Every fixed bug has a test, so it can't come back unnoticed.
+
+## A recheck waited 60 minutes instead of 30 (25 Dec 2026, production)
+- **Symptom:** a page was rechecked after an hour.
+- **Cause:** due pages were taken in order of time. Eight other pages were due a few seconds earlier and took all eight places of the run.
+- **Fix:** rechecks go first (`packages/db/src/lease.ts`).
+- **Test:** `takes a recheck before pages that have waited longer`.
+
+## A cleaner update looked like a price change (24 Dec 2026, review)
+- **Symptom:** after a new cleaner version, unchanged pages would have been reported as changed.
+- **Cause:** text cleaned by the new version was compared with text cleaned by the old one.
+- **Fix:** the next check cleans the stored HTML of the baseline again, before it compares (`apps/worker/src/check.ts`).
+- **Tests:** `is cleaned again, so an unchanged page isn't a change`, `still shows a real change`.
+
+## Pages were blamed for our own crashes (24 Dec 2026, review)
+- **Symptom:** three crashes of our own would have stopped the checks of a healthy page.
+- **Cause:** a crash raised the same counter as a failure of the page.
+- **Fix:** crashes don't count, and neither do timeouts when no page of the run answered (`apps/worker/src/tick.ts`).
+- **Test:** `saves every kind of result, also when one check crashes`.
+
+## One character stopped a page from being saved (24 Dec 2026, review)
+- **Symptom:** a page with a NUL character or half an emoji crashed on every check.
+- **Cause:** Postgres can't store these characters in text or JSON.
+- **Fix:** the cleaner leaves them out (`packages/core/src/canonicalize.ts`).
+- **Test:** `leaves out characters Postgres can't store`.
+
+## The log showed the query, not the reason (24 Dec 2026, review)
+- **Symptom:** `runs.error` held a long SQL query and nothing about why it failed.
+- **Cause:** Drizzle puts the query in the message and the reason in `cause`.
+- **Fix:** the cause comes first (`apps/worker/src/errors.ts`).
+- **Test:** `records why a query failed, not only the query`.
+
+## Some prices and limits were invisible (23–24 Dec 2026, review)
+- **Symptom:** prices behind a monthly/yearly switch, raised cents, trials in a dropdown and features without text could change without being noticed.
+- **Cause:** the cleaner read only visible text, dropped menus with everything in them, and treated some numbers as footnotes.
+- **Fix:** prices in attributes are read, menus with text stay, and a heading without text is a part of the fingerprint (`packages/core/src/canonicalize.ts`, `attribute-prices.ts`, `blocks.ts`).
+- **Tests:** `keeps both sides of a monthly/yearly switch, next to the plan's name`, `notices a shorter trial in a dropdown and a price above a star`, `notices when a feature without text moves to another plan`.
+
+## Broken HTML took 7 seconds (23 Dec 2026, own test)
+- **Symptom:** a page with thousands of open tags blocked the cleaner.
+- **Cause:** every tag searched the whole list of open elements.
+- **Fix:** at most 64 open elements are followed (`packages/core/src/canonicalize.ts`).
+- **Test:** `handles thousands of unclosed elements in linear time`.
+
+## An internal address passed the URL guard (22 Dec 2026, own test)
+- **Symptom:** `http://0x7f.1../` was allowed and became `127.0.0.1`. Of 14,400 generated attack URLs, 1,302 passed.
+- **Cause:** with an empty label the URL parser sees no IP address, but the network does.
+- **Fix:** host names with an empty label are rejected (`packages/core/src/guard.ts`). Now 0 of 14,400 pass.
+- **Test:** `http://0x7f.1../` in `packages/core/src/guard.test.ts`.
+
+## Known, not fixed
+- A block of text that moves to another plan without any other change gives the same page fingerprint, so it isn't noticed. The fix needs a new cleaner version.

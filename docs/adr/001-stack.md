@@ -1,10 +1,22 @@
 # ADR-001: Stack and free-tier limits
 
-Status: Draft (limits verified 21 Dec 2026; R2 card, Groq console and Queues checked in the dashboards the same day)
+Status: Accepted (27 Dec 2026). Limits verified 21 Dec 2026; R2 card, Groq console and Queues checked in the dashboards the same day.
 
 ## Context
 Verishift runs on free tiers only: no card, no custom domain (`*.vercel.app`, `*.workers.dev`).
 The architecture is sized to the vendor limits below; vendors change them, so each row has a source and a date.
+
+## Options
+| Part | Chosen | Rejected, and why |
+|---|---|---|
+| Scheduler and checks | Cloudflare Workers with Durable Objects | GitHub Actions: its schedule can be late or dropped, and its terms forbid running a service. A plain Worker: 10 ms of CPU, a check needs 22–70 |
+| Database | Neon Postgres | D1: a second kind of database next to the one the website needs |
+| Raw pages | Workers KV | R2: needs a card |
+| Queue for alerts | A table in Postgres | Cloudflare Queues: a change and its message could not be saved in one transaction |
+| Alerts | Telegram | Email: without a domain it reaches only the owner |
+
+## Decision
+TypeScript everywhere. A cron starts one run every 30 minutes, the run checks up to 8 due pages in Durable Objects, and Postgres holds every result and every alert that has to be sent. The details and their reasons are below.
 
 ## Limits
 
@@ -115,6 +127,19 @@ Regular checks on 25 Dec 2026, nearly all with their first robots.txt request (2
 - Largest pages: GitHub Copilot 61 ms, Zapier 53 ms, Synthesia 4 ms (it answered 304). Papermark is not measured yet.
 - Location: always western Europe (London, Amsterdam, Paris, Madrid, Marseille, Lisbon), but not always the same city. The outgoing address counts as US, so sites that choose prices by country may show us US prices.
 
+## Alerts (27 Dec 2026)
+- **An alert is saved in the same transaction as its event**, in the table `alerts`. So a change can't be confirmed without its alert, and a crash before sending loses nothing.
+- **At least once.** A run reserves alerts for 5 minutes, sends for at most 3, and marks each one `sent` after Telegram's answer. If the answer is lost, the message is sent again: a rare double message is better than a lost one. Telegram has no way to rule out both.
+- `dedupe_key` is unique, so an event has one alert however often its query runs.
+- **Which changes:** everything in a plan (prices, limits, trials, discounts, features added, removed or moved), and offers elsewhere on the page. Buttons, ratings, countdowns, growing totals ("2.1m+ tickets resolved") and new orders outside price lists are saved with `changes.is_important = false`. When in doubt, the change is important.
+- **Other alerts:** a page is no longer checked, is different on every check, or has no prices for the second time in a row; and a failed run, at most once a day.
+- **At night** (22:00–08:00 in Skopje) messages arrive without a sound.
+- **The Monday digest** is written by the first run after 09:00 in Skopje, not by a second cron: a missed cron would lose a week, and UTC crons move by an hour in summer.
+- **Scraped text** is sent as plain text without `parse_mode`, inside a quote, without invisible characters. The URL of a request to Telegram contains the token, so it is never logged, and traces are off.
+- **Silence is also an alert.** Healthchecks.io gets a ping only when the run, the digest and the delivery worked and no alert is stuck. After 90 minutes without one it writes an email, also when Telegram or Cloudflare is the problem.
+- **Requests:** a run sends at most 8 alerts. Together with its database queries, the digest and the ping that is at most 37 requests, or 45 if the calls to the 8 page objects count too. The limit is 50.
+- **After a rollback** to a version without alerts (93cc9fcd or older), changes are confirmed without one. When the new version is back, run the last `INSERT` of `0002_add_alerts.sql` again with `ON CONFLICT (dedupe_key) DO NOTHING`.
+
 ## Consequences for the plan
 - R2 needs a card (confirmed in the dashboard) → KV: raw HTML goes to KV only when `content_hash` is new (≤ 1,000 writes/day, 1 GB total), without gzip.
 - Storage rule: Postgres keeps the clean text of every version. KV keeps the full HTML of the latest two versions per page, plus the baseline and any open candidate. Pages average 750 KB, so 1 GB holds about 1,400. The Wayback backfill stops at ~900 KV writes/day. D1, Neon, B2 and GitHub were considered and rejected on 21 Dec (second database, shared space, extra vendor, public content).
@@ -127,12 +152,12 @@ Regular checks on 25 Dec 2026, nearly all with their first robots.txt request (2
 - Nothing revives a `dead` page by itself. After a person has looked at it: `UPDATE sources SET status = 'active', status_reason = NULL, fail_count = 0, next_check_at = now() WHERE id = <id>;`
 - Pages up to 4 MB are read (2 MB until 24 Dec; Zapier is at 1.85 MB).
 - `CLAIM_LIMIT` is 8, one Durable Object per page; one check needs at most 20 subrequests (6 for the page and 6 for robots.txt with redirects, 2 Neon calls, 1 KV write, up to 3 KV deletes, and 2 more after a cleaner update), far below 50.
-- The cron runs every 30 min and starts one tick: it claims the due pages, awaits one Durable Object call per page and saves all unchanged and all failed pages in one query each. That allows 384 checks a day; 30 pages need 120. A 15-min cron would double the time Neon is awake.
+- The cron runs every 30 min and starts one tick: it claims the due pages, awaits one Durable Object call per page, saves all unchanged and all failed pages in one query each, and sends the pending alerts. That allows 384 checks a day; 30 pages need 120. A 15-min cron would double the time Neon is awake.
 - Separate Neon projects for dev and prod (each gets 100 CU-h), autoscaling capped at 0.25 CU.
 - The site refreshes only after a confirmed change. A 15-minute timer (`revalidate = 900`) can keep Neon awake long enough to use up 100 CU-h. Health responses are cached for 15 min.
 - Resend sends only to your own address until a domain exists; subscriber email needs another sender.
 - Vercel Hobby is non-commercial: no payments on Hobby; first payment means Vercel Pro or a move.
-- Weekly email cron is `0 8 * * MON`, because in Cloudflare cron 1 = Sunday.
+- The weekly email uses the same run as the digest, so it needs no cron of its own.
 - Set `"regions": ["fra1"]` in `vercel.json` (default is `iad1`).
 - Repo is public under AGPL-3.0 (decided 21 Dec): anyone running it as a service must publish their changes.
 
