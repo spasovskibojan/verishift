@@ -281,7 +281,7 @@ describe.skipIf(!devUrl)("alerts on Neon dev", { timeout: 60_000 }, () => {
       expect(await findDueDigest(db, new Date("2000-01-10T07:59:59Z"))).toBeNull();
 
       const week = await findDueDigest(db, new Date("2000-01-10T08:00:00Z"));
-      expect(week!.key).toBe("digest:2000-01-10");
+      expect(week).toMatchObject({ key: "digest:2000-01-10", days: "3 Jan – 10 Jan" });
       expect([week!.start, week!.end].map((time) => new Date(time).toISOString())).toEqual(["2000-01-03T08:00:00.000Z", "2000-01-10T08:00:00.000Z"]);
       expect((await findDueDigest(db, new Date("2000-01-13T20:00:00Z")))!.key).toBe("digest:2000-01-10");
 
@@ -300,10 +300,10 @@ describe.skipIf(!devUrl)("alerts on Neon dev", { timeout: 60_000 }, () => {
     it("with its runs, changes and problems, without the test page", async () => {
       const inWeek = new Date("2000-01-06T10:00:00Z");
       await db.insert(runs).values([
-        { ...run, startedAt: new Date("2000-01-03T07:59:59Z"), status: "failed", fetched: 1_000 },
-        { ...run, status: "succeeded", fetched: 8, failed: 1, noise: 2 },
-        { ...run, status: "failed", fetched: 1 },
-        { ...run, startedAt: new Date("2000-01-10T08:00:00Z"), status: "succeeded", fetched: 100 },
+        { ...run, startedAt: new Date("2000-01-03T07:59:59Z"), status: "failed", claimed: 1_000 },
+        { ...run, status: "succeeded", claimed: 8, fetched: 7, failed: 1, noise: 2 },
+        { ...run, status: "failed", claimed: 1 },
+        { ...run, startedAt: new Date("2000-01-10T08:00:00Z"), status: "succeeded", claimed: 100 },
       ]);
       const [important, unimportant, canary] = [
         await addSource(), await addSource(), await addSource({ isCanary: true }),
@@ -341,12 +341,15 @@ describe.skipIf(!devUrl)("alerts on Neon dev", { timeout: 60_000 }, () => {
       await db.insert(runs).values({ ...run, status: "succeeded" });
       const week = await findDueDigest(db, new Date("2000-01-10T09:00:00Z"));
       const isSilent = async () => (await readWeek(db, week!)).silent.includes(company.name);
-      const id = await addSource();
+      const hoursAgo = (hours: number) => new Date(Date.now() - hours * 3_600_000);
+      const id = await addSource({ createdAt: hoursAgo(47) });
+      expect(await isSilent()).toBe(false);
+      await db.update(sources).set({ createdAt: hoursAgo(49) }).where(eq(sources.id, id));
       expect(await isSilent()).toBe(true);
       await save(id, "a", "baseline");
       expect(await isSilent()).toBe(false);
       for (const [hours, expected] of [[47, false], [49, true]] as const) {
-        await db.update(snapshots).set({ lastSeenAt: new Date(Date.now() - hours * 3_600_000) }).where(eq(snapshots.sourceId, id));
+        await db.update(snapshots).set({ lastSeenAt: hoursAgo(hours) }).where(eq(snapshots.sourceId, id));
         expect(await isSilent()).toBe(expected);
       }
     });

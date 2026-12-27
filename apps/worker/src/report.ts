@@ -28,7 +28,7 @@ export async function report(db: HttpDatabase, config: ReportConfig, isRunGood: 
 
 async function createDueDigest(db: HttpDatabase): Promise<void> {
   const week = await findDueDigest(db);
-  if (week) await saveDigest(db, week, buildDigest(await readWeek(db, week)));
+  if (week) await saveDigest(db, week, buildDigest(week, await readWeek(db, week)));
 }
 
 async function isDone(name: string, step: () => Promise<void>): Promise<boolean> {

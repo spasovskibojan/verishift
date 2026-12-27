@@ -1,14 +1,16 @@
 import { type ChangedSection, type ChangeSummary, hasPrice, summarizeChange } from "@verishift/core";
-import type { ChangedPage, PendingAlert, WeekSummary } from "@verishift/db";
+import type { ChangedPage, DigestWeek, PendingAlert, WeekSummary } from "@verishift/db";
 import type { TelegramMessage } from "./telegram.ts";
+import { changedPart, mostAlike } from "./word-diff.ts";
 
 // Telegram's own limit is 4,096.
 const MAX_MESSAGE_LENGTH = 4_000;
 const MAX_LINE_LENGTH = 160;
 const MAX_CHANGED_LINES = 12;
-// How much of an equal beginning stays in front of the first difference.
-const SHOWN_BEFORE_DIFFERENCE = 40;
-const MAX_LISTED = 15;
+const MAX_CHANGED_LINE_LENGTH = 230;
+// Finding the lines that belong together compares each with each.
+const MAX_COMPARED_LINES = 30;
+const MAX_LISTED = 40;
 const ELLIPSIS = "…";
 
 const TIME = new Intl.DateTimeFormat("en-GB", {
@@ -47,7 +49,7 @@ export function buildMessage(alert: PendingAlert, summary: ChangeSummary | null)
         button,
       );
     case "source_dead":
-      return withQuote(`${name}: checks stopped`, detail ?? "unknown", "The page is not checked again until you bring it back.", button);
+      return withQuote(`${name}: checks stopped`, detail ?? "unknown", "The page is not checked again until a person starts it, see ADR-001.", button);
     case "no_prices":
       return {
         text: `${name}: no prices on the page, twice in a row\n\nThis can be a real change, such as "Contact sales". If the next check fails too, the checks stop.`,
@@ -56,7 +58,7 @@ export function buildMessage(alert: PendingAlert, summary: ChangeSummary | null)
     case "source_unstable":
       return { text: `${name}: the page is different on every check\n\nThe next check is in 7 days.`, button };
     case "run_failed":
-      return { text: `A run failed: ${detail}\n\nThe reason is in the table "runs". There is at most one such message a day.` };
+      return { text: `Run ${detail} failed\n\nThe reason is in the table "runs". There is at most one such message a day.` };
     case "digest":
       return { text: shorten(detail ?? "", MAX_MESSAGE_LENGTH) };
   }
@@ -100,7 +102,7 @@ function describeChange({ sections, reordered }: ChangeSummary): string {
     const lines = changedLines(section);
     const shown = lines.slice(0, room);
     room -= shown.length;
-    hidden += lines.length - shown.length;
+    hidden += section.removed.length + section.added.length - shown.length;
     if (shown.length > 0) parts.push([shorten(section.heading, MAX_LINE_LENGTH), ...shown].filter(Boolean).join("\n"));
   }
   if (hidden > 0) parts.push(`${ELLIPSIS} and ${hidden} more lines`);
@@ -113,19 +115,30 @@ function pricesFirst(sections: ChangedSection[]): ChangedSection[] {
   return [...sections.filter(hasPriceChange), ...sections.filter((section) => !hasPriceChange(section))];
 }
 
-function changedLines({ removed, added }: ChangedSection): string[] {
-  const linesOf = (sign: string, lines: string[], others: string[]) =>
-    lines.map((line, index) => `${sign} ${shorten(fromDifference(line, others[index] ?? ""), MAX_LINE_LENGTH)}`);
-  return [...linesOf("-", removed, added), ...linesOf("+", added, removed)];
+// Every old line stands next to the new one that is most like it. Prices come first, so they are never cut off.
+function changedLines(section: ChangedSection): string[] {
+  const removed = pricedFirst(section.removed).slice(0, MAX_COMPARED_LINES);
+  const added = pricedFirst(section.added).slice(0, MAX_COMPARED_LINES);
+  const changes = removed.map((before): { before?: string; after?: string } => {
+    const match = mostAlike(before, added);
+    return match === -1 ? { before } : { before, after: added.splice(match, 1)[0]! };
+  });
+  changes.push(...added.map((after) => ({ after })));
+
+  const isPriced = ({ before = "", after = "" }) => hasPrice(before) || hasPrice(after);
+  return [...changes.filter(isPriced), ...changes.filter((change) => !isPriced(change))].flatMap(({ before, after }) => [
+    ...(before === undefined ? [] : [`- ${shownPart(before, after)}`]),
+    ...(after === undefined ? [] : [`+ ${shownPart(after, before)}`]),
+  ]);
 }
 
-// In a long line the difference can be far behind the visible part.
-function fromDifference(line: string, other: string): string {
-  if (line.length <= MAX_LINE_LENGTH) return line;
-  let start = 0;
-  while (start < line.length && line[start] === other[start]) start++;
-  const cut = Math.min(start - SHOWN_BEFORE_DIFFERENCE, line.length - MAX_LINE_LENGTH + ELLIPSIS.length);
-  return cut > 0 ? ELLIPSIS + line.slice(cut).replace(/^[\uDC00-\uDFFF]/, "") : line;
+function pricedFirst(lines: string[]): string[] {
+  return [...lines.filter(hasPrice), ...lines.filter((line) => !hasPrice(line))];
+}
+
+function shownPart(line: string, other?: string): string {
+  const isLong = line.length > MAX_LINE_LENGTH;
+  return shorten(isLong && other !== undefined ? changedPart(line, other) : line, MAX_CHANGED_LINE_LENGTH);
 }
 
 function shorten(text: string, maxLength: number): string {
@@ -139,11 +152,13 @@ function listOf(items: string[]): string {
   return items.slice(0, MAX_LISTED).join(", ") + (rest > 0 ? ` and ${rest} more` : "");
 }
 
-export function buildDigest(week: WeekSummary): string {
-  const pagesOf = (pages: ChangedPage[]) => listOf(pages.map(({ id, company }) => `${company} (${id})`));
+const PROBLEMS: Record<string, string> = { dead: "checks stopped", unstable: "different on every check" };
+
+export function buildDigest({ days }: Pick<DigestWeek, "days">, week: WeekSummary): string {
+  const pagesOf = (pages: ChangedPage[]) => listOf(pages.map(({ id, company }) => `${company} (change ${id})`));
   const { important, unimportant, problems, silent } = week;
   const lines = [
-    "Your week",
+    `Your week: ${days}`,
     "",
     `Page checks: ${week.checks}, failed: ${week.failedChecks}`,
     `Failed runs: ${week.failedRuns}`,
@@ -154,7 +169,7 @@ export function buildDigest(week: WeekSummary): string {
     `Other changes, without an alert: ${unimportant.length}`,
     ...(unimportant.length > 0 ? [pagesOf(unimportant)] : []),
   ];
-  if (problems.length > 0) lines.push("", `Pages with a problem: ${listOf(problems.map(({ company, status }) => `${company} (${status})`))}`);
+  if (problems.length > 0) lines.push("", `Pages with a problem: ${listOf(problems.map(({ company, status }) => `${company} (${PROBLEMS[status] ?? status})`))}`);
   if (silent.length > 0) lines.push("", `No good answer for two days: ${listOf(silent)}`);
   if (problems.length + silent.length === 0) lines.push("", "All pages work.");
   return lines.join("\n");

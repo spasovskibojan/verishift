@@ -145,6 +145,12 @@ describe("report: when Telegram doesn't accept a message", () => {
     expect(telegram).toHaveBeenCalledTimes(2);
   });
 
+  it("stops the ping when a sent alert can't be marked, because it will be sent again", async () => {
+    store.markAlertSent.mockRejectedValue(new Error("Neon is down"));
+    await run();
+    expect(ping).not.toHaveBeenCalled();
+  });
+
   it("sends the short text silently at night too", async () => {
     vi.setSystemTime(new Date("2026-12-27T01:00:00Z"));
     telegram.mockImplementationOnce(() => status(400));
@@ -164,7 +170,7 @@ describe("report: when Telegram doesn't accept a message", () => {
 });
 
 describe("report: the digest", () => {
-  const week = { key: "digest:2026-12-28", start: "a", end: "b" };
+  const week = { key: "digest:2026-12-28", start: "a", end: "b", days: "21 Dec – 28 Dec" };
 
   it("is written before the alerts are sent, so it goes out in the same run", async () => {
     store.findDueDigest.mockResolvedValue(week);

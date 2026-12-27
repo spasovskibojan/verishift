@@ -41,7 +41,30 @@ describe("buildMessage: changes", () => {
     const quote = quoteOf(messageOf(changed([block("Pro", "$20", line(3))], [block("Pro", "$20", line(5))])));
     expect(quote).toContain("Up to 3 users.");
     expect(quote).toContain("Up to 5 users.");
-    for (const shown of quote.split("\n")) expect(shown.length).toBeLessThanOrEqual(162);
+    for (const shown of quote.split("\n")) expect(shown.length).toBeLessThanOrEqual(232);
+  });
+
+  it("never hides a changed price behind many other lines", () => {
+    const plan = (price: string, name: string) => block("Pro", ...Array.from({ length: 40 }, (_, i) => `${name} feature ${i}`), price);
+    const quote = quoteOf(messageOf(changed([plan("$20", "Old")], [plan("$99", "New")])));
+    expect(quote).toMatch(/^Pro\n- \$20\n\+ \$99\n- Old feature 0\n\+ New feature 0\n/);
+    expect(quote).toMatch(/… and 70 more lines$/);
+  });
+
+  it("puts a price that is gone first too", () => {
+    const quote = quoteOf(messageOf(changed([block("Free", "Up to 3 users"), block("Pro", "$20")], [block("Free", "Up to 5 users"), block("Pro", "Contact sales")])));
+    expect(quote).toMatch(/^Pro\n- \$20\n\+ Contact sales\n\nFree/);
+  });
+
+  it("puts a changed line next to its new version, also when a line was added above it", () => {
+    const quote = quoteOf(messageOf(changed([block("Pro", "$20", "Client: 55 seats")], [block("Pro", "$20", "SCIM for all", "Client: 5 seats")])));
+    expect(quote).toBe("Pro\n- Client: 55 seats\n+ Client: 5 seats\n+ SCIM for all");
+  });
+
+  it("shows every difference of a long line", () => {
+    const line = (users: number, price: number) => `Up to ${users} users. ${"Same words. ".repeat(60)}Then $${price} per month.`;
+    const quote = quoteOf(messageOf(changed([block("Pro", line(3, 20))], [block("Pro", line(5, 99))])));
+    expect(quote).toMatch(/- Up to 3 users\..*\$20 per month\.\n\+ Up to 5 users\..*\$99 per month\./);
   });
 
   it("stays short when a whole page changes", () => {
@@ -105,8 +128,12 @@ describe("buildMessage: failures and the digest", () => {
 
   it("names the failed run", () => {
     const message = buildMessage(alert({ kind: "run_failed", detail: "141", source: null }), null);
-    expect(message.text).toMatch(/^A run failed: 141/);
+    expect(message.text).toMatch(/^Run 141 failed/);
     expect(message.button).toBeUndefined();
+  });
+
+  it.each(["source_dead", "digest"] as const)("%s fits in one message", (kind) => {
+    expect(buildMessage(alert({ kind, detail: "x".repeat(5_000) }), null).text.length).toBeLessThanOrEqual(4_096);
   });
 
   it("has a short text for a message that Telegram doesn't accept", () => {
@@ -115,34 +142,39 @@ describe("buildMessage: failures and the digest", () => {
 });
 
 describe("buildDigest", () => {
+  const days = { days: "21 Dec – 28 Dec" };
   const week: WeekSummary = { checks: 377, failedChecks: 2, failedRuns: 1, noise: 3, important: [], unimportant: [], problems: [], silent: [] };
 
   it("sums up a quiet week", () => {
-    expect(buildDigest(week)).toBe(
-      "Your week\n\nPage checks: 377, failed: 2\nFailed runs: 1\nChanges that went away again: 3\n\nImportant changes: 0\nOther changes, without an alert: 0\n\nAll pages work.",
+    expect(buildDigest(days, week)).toBe(
+      "Your week: 21 Dec – 28 Dec\n\nPage checks: 377, failed: 2\nFailed runs: 1\nChanges that went away again: 3\n\nImportant changes: 0\nOther changes, without an alert: 0\n\nAll pages work.",
     );
   });
 
   it("names the changes and the pages with a problem", () => {
-    const text = buildDigest({
+    const text = buildDigest(days, {
       ...week,
       important: [{ id: 6, company: "Receiptor AI" }],
       unimportant: [{ id: 2, company: "ElevenLabs" }, { id: 7, company: "Missive" }],
       problems: [{ company: "Acme", status: "dead" }],
       silent: ["Softr"],
     });
-    expect(text).toContain("Important changes: 1\nReceiptor AI (6)\n");
-    expect(text).toContain("without an alert: 2\nElevenLabs (2), Missive (7)\n");
-    expect(text).toContain("Pages with a problem: Acme (dead)");
+    expect(text).toContain("Important changes: 1\nReceiptor AI (change 6)\n");
+    expect(text).toContain("without an alert: 2\nElevenLabs (change 2), Missive (change 7)\n");
+    expect(text).toContain("Pages with a problem: Acme (checks stopped)");
     expect(text).toContain("No good answer for two days: Softr");
     expect(text).not.toContain("All pages work");
   });
 
+  it.each<Partial<WeekSummary>>([{ silent: ["Softr"] }, { problems: [{ company: "Acme", status: "blocked" }] }])("doesn't say that all is well with %j", (problem) => {
+    expect(buildDigest(days, { ...week, ...problem })).not.toContain("All pages work");
+  });
+
   it("fits in one message in the worst week", () => {
     const many = Array.from({ length: 500 }, (_, id) => ({ id, company: "A company with a long name", status: "dead" }));
-    const detail = buildDigest({ ...week, important: many, unimportant: many, problems: many, silent: many.map(({ company }) => company) });
+    const detail = buildDigest(days, { ...week, important: many, unimportant: many, problems: many, silent: many.map(({ company }) => company) });
     expect(buildMessage(alert({ kind: "digest", detail, source: null }), null).text.length).toBeLessThanOrEqual(4_096);
-    expect(detail).toContain("and 485 more");
+    expect(detail).toContain("and 460 more");
   });
 });
 
