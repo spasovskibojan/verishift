@@ -2,6 +2,24 @@
 
 Every fixed bug has a test, so it can't come back unnoticed.
 
+## A message could hide the price that changed (27 Dec 2026, review)
+- **Symptom:** when many lines changed, only old lines were shown. In a long line only the first difference was visible.
+- **Cause:** all old lines came before the new ones and the list was cut at 12. Lines were compared by their position.
+- **Fix:** every old line stands next to the new one that is most like it, prices first, and long lines show only the changed words (`apps/worker/src/messages.ts`, `word-diff.ts`).
+- **Tests:** `never hides a changed price behind many other lines`, `shows every difference of a long line`.
+
+## Crashed checks looked like a good run (27 Dec 2026, review)
+- **Symptom:** 7 of 8 checks could crash, and Healthchecks.io still heard that all is well.
+- **Cause:** a run failed only when no page at all was checked.
+- **Fix:** one crash makes the run fail (`apps/worker/src/tick.ts`).
+- **Test:** `marks the run as failed when one check crashed, because nothing else shows it`.
+
+## A feature could move to another plan unnoticed (27 Dec 2026, review)
+- **Symptom:** a block that moved behind another plan, with nothing else changed, was not seen.
+- **Cause:** the page fingerprint ignored the order of all blocks, because sites reshuffle footnotes and reviews.
+- **Fix:** the order of the plans counts now (`packages/core/src/blocks.ts`, cleaner version 3). Two downloads of all 30 pages gave the same fingerprints.
+- **Test:** `notices when a feature with its text moves to another plan`. Every important case of the alert rules must also change the fingerprint.
+
 ## The alert rules missed real changes (27 Dec 2026, review before the release)
 - **Symptom:** 41 of 54 hard cases got no alert, and after the first fix still 23 of 53.
 - **Cause:** plans were found by their distance from a price, and numbers such as "50+ saved replies" were taken for marketing totals.
@@ -55,6 +73,3 @@ Every fixed bug has a test, so it can't come back unnoticed.
 - **Cause:** with an empty label the URL parser sees no IP address, but the network does.
 - **Fix:** host names with an empty label are rejected (`packages/core/src/guard.ts`). Now 0 of 14,400 pass.
 - **Test:** `http://0x7f.1../` in `packages/core/src/guard.test.ts`.
-
-## Known, not fixed
-- A block of text that moves to another plan without any other change gives the same page fingerprint, so it isn't noticed. The fix needs a new cleaner version.
