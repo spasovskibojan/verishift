@@ -124,7 +124,8 @@ Regular checks on 25 Dec 2026, nearly all with their first robots.txt request (2
 | Tick (Durable Object) | 3 | 10 | 18 | – | 29 |
 | Cron | 3 | <1 | <1 | – | <1 |
 
-- Largest pages: GitHub Copilot 61 ms, Zapier 53 ms, Synthesia 4 ms (it answered 304). Papermark is not measured yet.
+- Largest pages: GitHub Copilot 61 ms, Zapier 53 ms, Synthesia 4 ms (it answered 304), Papermark 31 ms (27 Dec).
+- The first two runs with alerts (27 Dec): the tick used 96 ms with 4 messages and 40 ms with one.
 - Location: always western Europe (London, Amsterdam, Paris, Madrid, Marseille, Lisbon), but not always the same city. The outgoing address counts as US, so sites that choose prices by country may show us US prices.
 
 ## Alerts (27 Dec 2026)
@@ -165,8 +166,8 @@ Regular checks on 25 Dec 2026, nearly all with their first robots.txt request (2
 | Check | Owner | When |
 |---|---|---|
 | KV storage under 70% of 1 GB; if not, move raw pages to R2 (card) or D1 | Maintainer | weekly from week 2, and before the Wayback backfill |
-| CPU of a Papermark check | Maintainer | at the next recording |
 | Cron ticks stopped for CPU (`exceededCpu`) | Maintainer | weekly |
+| Alert rules: useless and missed alerts of two weeks | Maintainer | 10 Jan 2027 |
 
 ## Approved libraries
 Approved on 2026-12-21. Versions checked on npm the same day. Pin exact versions (`save-exact`). Install each package only when a task needs it, and re-check its version then.
