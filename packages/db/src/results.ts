@@ -55,18 +55,35 @@ export async function saveUnchanged(db: Database, unchanged: UnchangedSource[]):
 
 // Moves failed pages to the back of the queue. Otherwise they stay the oldest due rows and block the others.
 // A page without its lease was saved after all, and only the answer got lost.
+// Alerts when a page stops being checked, and when it has no prices for the second time in a row: once can be a
+// page that didn't load well.
 export async function saveFailures(db: Database, failed: FailedSource[]): Promise<void> {
   if (failed.length === 0) return;
   await db.execute(sql`
-    UPDATE sources
-    SET fail_count = failed."failCount",
-      status = coalesce(failed.status, sources.status),
-      status_reason = failed.reason,
-      next_check_at = now() + make_interval(secs => failed."waitSeconds"),
-      lease_until = NULL
-    FROM jsonb_to_recordset(${JSON.stringify(failed)}::jsonb)
-      AS failed(id bigint, lease timestamptz, reason text, "failCount" integer, status source_status, "waitSeconds" integer)
-    WHERE sources.id = failed.id AND sources.lease_until = failed.lease
+    WITH failed AS MATERIALIZED (
+      SELECT failed.*, sources.status_reason AS "previousReason", sources.baseline_snapshot_id AS "baselineId"
+      FROM jsonb_to_recordset(${JSON.stringify(failed)}::jsonb)
+        AS failed(id bigint, lease timestamptz, reason text, "failCount" integer, status source_status, "waitSeconds" integer)
+      JOIN sources ON sources.id = failed.id AND sources.lease_until = failed.lease
+      FOR UPDATE OF sources
+    ), updated AS (
+      UPDATE sources
+      SET fail_count = failed."failCount",
+        status = coalesce(failed.status, sources.status),
+        -- A failure that doesn't count is ours, so it must not hide what is wrong with the page.
+        status_reason = CASE WHEN failed."failCount" = sources.fail_count THEN coalesce(sources.status_reason, failed.reason) ELSE failed.reason END,
+        next_check_at = now() + make_interval(secs => failed."waitSeconds"),
+        lease_until = NULL
+      FROM failed
+      WHERE sources.id = failed.id
+    ), news AS (
+      SELECT CASE WHEN status = 'dead' THEN 'source_dead' ELSE 'no_prices' END AS kind, id, lease, reason
+      FROM failed
+      WHERE status = 'dead' OR (reason = 'no_prices' AND "previousReason" = 'no_prices' AND "baselineId" IS NOT NULL)
+    )
+    INSERT INTO alerts (kind, dedupe_key, source_id, detail)
+    SELECT kind::alert_kind, kind || ':' || id || ':' || lease, id, reason FROM news
+    ON CONFLICT (dedupe_key) DO NOTHING
   `);
 }
 

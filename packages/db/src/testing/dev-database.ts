@@ -3,7 +3,7 @@ import { parseEnv } from "node:util";
 import { eq, inArray } from "drizzle-orm";
 import { connect } from "../database.ts";
 import type { Database } from "../lease.ts";
-import { changes, companies, snapshots, sources } from "../schema.ts";
+import { alerts, changes, companies, snapshots, sources } from "../schema.ts";
 
 // Read from the dev file only, so a URL left in the shell can't point the tests at prod.
 const envFile = new URL("../../.env.local", import.meta.url);
@@ -52,6 +52,7 @@ export class TestCompany {
     const own = this.db.select({ id: sources.id }).from(sources).where(eq(sources.companyId, this.id));
     await this.db.batch([
       this.db.update(sources).set({ baselineSnapshotId: null }).where(eq(sources.companyId, this.id)),
+      this.db.delete(alerts).where(inArray(alerts.sourceId, own)),
       this.db.delete(changes).where(inArray(changes.sourceId, own)),
       this.db.delete(snapshots).where(inArray(snapshots.sourceId, own)),
       this.db.delete(sources).where(eq(sources.companyId, this.id)),

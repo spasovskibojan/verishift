@@ -1,8 +1,10 @@
 import type { Block } from "@verishift/core";
+import { sql } from "drizzle-orm";
 import {
   type AnyPgColumn,
   bigint,
   boolean,
+  check,
   integer,
   jsonb,
   pgEnum,
@@ -27,6 +29,15 @@ export const changeState = pgEnum("change_state", [
   "historical",
   "extracted",
 ]);
+export const alertKind = pgEnum("alert_kind", [
+  "change",
+  "source_dead",
+  "source_unstable",
+  "no_prices",
+  "run_failed",
+  "digest",
+]);
+export const alertStatus = pgEnum("alert_status", ["pending", "sent", "skipped"]);
 export const runStatus = pgEnum("run_status", ["running", "succeeded", "failed"]);
 
 export const companies = pgTable("companies", {
@@ -97,8 +108,36 @@ export const changes = pgTable("changes", {
   state: changeState("state").notNull().default("candidate"),
   recheckAt: tz("recheck_at"),
   changedBlocks: jsonb("changed_blocks").$type<string[]>().notNull(),
+  // Null until the alert is processed, or when the two texts could not be compared. Unimportant changes stay out of the alerts and off the website.
+  isImportant: boolean("is_important"),
+  // When an imported old change happened. Null for a change that we saw ourselves.
+  occurredAt: tz("occurred_at"),
   createdAt: tz("created_at").notNull().defaultNow(),
 });
+
+// Messages to send. A row is written in the same transaction as its event, so no event is left without one.
+export const alerts = pgTable(
+  "alerts",
+  {
+    id: id(),
+    kind: alertKind("kind").notNull(),
+    channel: text("channel").notNull().default("telegram"),
+    // One message per event, also when the event is saved twice.
+    dedupeKey: text("dedupe_key").notNull().unique(),
+    sourceId: fk("source_id").references(() => sources.id, { onDelete: "restrict" }),
+    changeId: fk("change_id").references(() => changes.id, { onDelete: "restrict" }),
+    // The reason of a failure, the id of a failed run or the text of a digest.
+    detail: text("detail"),
+    status: alertStatus("status").notNull().default("pending"),
+    attempts: counter("attempts"),
+    // Moved into the future while a run is sending the alert, so no other run sends it too.
+    nextAttemptAt: tz("next_attempt_at").notNull().defaultNow(),
+    lastError: text("last_error"),
+    createdAt: tz("created_at").notNull().defaultNow(),
+    sentAt: tz("sent_at"),
+  },
+  (table) => [check("alerts_change_has_id", sql`${table.kind} <> 'change' OR ${table.changeId} IS NOT NULL`)],
+);
 
 export const runs = pgTable("runs", {
   id: id(),

@@ -1,8 +1,8 @@
-import { eq, sql } from "drizzle-orm";
+import { eq, inArray, sql } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { saveFailures, saveRobotsChecks, saveUnchanged } from "./results.ts";
 import { finishRun, startRun } from "./runs.ts";
-import { changes, runs, snapshots, sources } from "./schema.ts";
+import { alerts, changes, runs, snapshots, sources } from "./schema.ts";
 import { hasRawPage, type NewVersion, replaceBaseline, saveUnstable, saveVersion } from "./snapshots.ts";
 import { devUrl, TestCompany } from "./testing/dev-database.ts";
 
@@ -326,7 +326,27 @@ describe.skipIf(!devUrl)("saving results on Neon dev", { timeout: 60_000 }, () =
       expect(await read(stuck!.id)).toMatchObject({ status: "failed", error: "Did not finish within 15 minutes" });
       expect(await read(id)).toMatchObject({ status: "succeeded", claimed: 8, confirmed: 2, noise: 3, failed: 1, subrequests: 30, finishedAt: expect.any(Date) });
     } finally {
+      await db.delete(alerts).where(eq(alerts.detail, String(stuck!.id)));
       for (const runId of [stuck!.id, id]) await db.delete(runs).where(eq(runs.id, runId));
+    }
+  });
+
+  it("alerts about failed runs at most once a day", async () => {
+    const today = sql`${alerts.dedupeKey} = 'run_failed:' || to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD')`;
+    await db.delete(alerts).where(today);
+    const summary = { claimed: 0, fetched: 0, changed: 0, confirmed: 0, noise: 0, failed: 0, subrequests: 0, error: null };
+    const [stuck] = await db.insert(runs).values({ startedAt: new Date(Date.now() - 16 * 60_000) }).returning({ id: runs.id });
+    const ids = [stuck!.id, await startRun(db), await startRun(db)];
+    try {
+      expect(await db.select({ kind: alerts.kind, detail: alerts.detail }).from(alerts).where(today)).toEqual([{ kind: "run_failed", detail: String(stuck!.id) }]);
+      await db.delete(alerts).where(today);
+      await finishRun(db, ids[1]!, "succeeded", summary);
+      expect(await db.select().from(alerts).where(today)).toEqual([]);
+      for (const id of ids.slice(1)) await finishRun(db, id, "failed", summary);
+      expect(await db.select({ detail: alerts.detail }).from(alerts).where(today)).toEqual([{ detail: String(ids[1]) }]);
+    } finally {
+      await db.delete(alerts).where(today);
+      await db.delete(runs).where(inArray(runs.id, ids));
     }
   });
 });

@@ -15,6 +15,13 @@
       "when": 1798109936887,
       "tag": "0001_store_text_and_robots_check",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1798374269622,
+      "tag": "0002_add_alerts",
+      "breakpoints": true
     }
   ]
 }

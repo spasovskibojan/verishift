@@ -42,7 +42,7 @@ export async function hasRawPage(db: HttpDatabase, version: VersionKey): Promise
 }
 
 // Saves one version of a page in one transaction. An open candidate is confirmed by the same version and closed as
-// noise by any other one.
+// noise by any other one. A confirmed change gets its alert here.
 export async function saveVersion(db: HttpDatabase, version: NewVersion): Promise<SavedVersion> {
   const { sourceId, lease, outcome, canonVersion, contentHash, blocks, blockHashes, rawKey, etag, lastModified } = version;
   const isLeased = hasLease(sourceId, lease);
@@ -61,9 +61,15 @@ export async function saveVersion(db: HttpDatabase, version: NewVersion): Promis
         DO UPDATE SET last_seen_at = now(), raw_key = coalesce(snapshots.raw_key, excluded.raw_key)
     `),
     db.execute(sql`
-      UPDATE changes SET state = ${outcome === "confirmed" ? "confirmed" : "ab_flip"}::change_state
-      FROM sources
-      WHERE ${isLeased} AND changes.source_id = sources.id AND changes.state = 'candidate'
+      WITH closed AS (
+        UPDATE changes SET state = ${outcome === "confirmed" ? "confirmed" : "ab_flip"}::change_state
+        FROM sources
+        WHERE ${isLeased} AND changes.source_id = sources.id AND changes.state = 'candidate'
+        RETURNING changes.id, changes.source_id, changes.state
+      )
+      INSERT INTO alerts (kind, dedupe_key, source_id, change_id)
+      SELECT 'change', 'change:' || id, source_id, id FROM closed WHERE state = 'confirmed'
+      ON CONFLICT (dedupe_key) DO NOTHING
     `),
     db.execute(sql`
       INSERT INTO changes (source_id, prev_snapshot_id, new_snapshot_id, recheck_at, changed_blocks)
@@ -110,10 +116,12 @@ export async function saveVersion(db: HttpDatabase, version: NewVersion): Promis
   return { isSaved: locked.rows.length > 0, staleKeys: pruned.rows.map((row) => row.raw_key) };
 }
 
-// A page that changes on every load stores nothing more and is tried again after a week.
+// A page that changes on every load stores nothing more and is tried again after a week. Only the first time is news.
 export async function saveUnstable(db: HttpDatabase, { id, lease }: { id: number; lease: string }): Promise<void> {
   await db.execute(sql`
-    WITH updated AS (
+    WITH leased AS MATERIALIZED (
+      SELECT id, status FROM sources WHERE ${hasLease(id, lease)} FOR UPDATE
+    ), updated AS (
       UPDATE sources
       SET status = 'unstable',
         status_reason = 'changes_on_every_check',
@@ -121,12 +129,16 @@ export async function saveUnstable(db: HttpDatabase, { id, lease }: { id: number
         next_check_at = now() + ${UNSTABLE_INTERVAL},
         lease_until = NULL,
         fail_count = 0
-      WHERE ${hasLease(id, lease)}
-      RETURNING id
+      FROM leased
+      WHERE sources.id = leased.id
+    ), closed AS (
+      UPDATE changes SET state = 'ab_flip'
+      FROM leased
+      WHERE changes.source_id = leased.id AND changes.state = 'candidate'
     )
-    UPDATE changes SET state = 'ab_flip'
-    FROM updated
-    WHERE changes.source_id = updated.id AND changes.state = 'candidate'
+    INSERT INTO alerts (kind, dedupe_key, source_id)
+    SELECT 'source_unstable', 'source_unstable:' || id || ':' || ${lease}::text, id FROM leased WHERE status <> 'unstable'
+    ON CONFLICT (dedupe_key) DO NOTHING
   `);
 }
 
