@@ -4,6 +4,7 @@ import {
   type FailedSource,
   finishRun,
   type HttpDatabase,
+  type RunResult,
   type RunSummary,
   saveFailures,
   saveRobotsChecks,
@@ -12,18 +13,18 @@ import {
   type UnchangedSource,
 } from "@verishift/db";
 import type { CheckResult } from "./check.ts";
+import { MAX_ERROR_LENGTH, messageOf } from "./errors.ts";
 import { decideFailure, ignoreFailure } from "./state.ts";
 
 export type CheckFn = (source: ClaimedSource) => Promise<CheckResult>;
 
-const MAX_ERROR_LENGTH = 1_000;
 // One hanging check must not hold back the results of the others.
 const CHECK_DEADLINE_MS = 60_000;
 // So many pages without one answer means that the problem is ours.
 const MIN_PAGES_FOR_OUTAGE = 3;
 
 // One run: claims the due pages, checks each one on its own and saves what the checks found.
-export async function runTick(db: HttpDatabase, check: CheckFn): Promise<void> {
+export async function runTick(db: HttpDatabase, check: CheckFn): Promise<RunResult> {
   const runId = await startRun(db);
   const summary: RunSummary = {
     claimed: 0,
@@ -36,7 +37,7 @@ export async function runTick(db: HttpDatabase, check: CheckFn): Promise<void> {
     error: null,
   };
 
-  let status: "succeeded" | "failed";
+  let status: RunResult;
   try {
     const claimed = await claimDueSources(db);
     summary.claimed = claimed.length;
@@ -44,10 +45,13 @@ export async function runTick(db: HttpDatabase, check: CheckFn): Promise<void> {
     // The pages failed too, but the crashes are ours: an outage must not look like a good run.
     status = summary.error !== null && summary.fetched === 0 ? "failed" : "succeeded";
   } catch (error) {
+    // Logged first: when the database is down, the next line throws too and would hide it.
+    console.error(`Run ${runId} failed: ${messageOf(error)}`);
     await finishRun(db, runId, "failed", { ...summary, error: messageOf(error) });
     throw error;
   }
   await finishRun(db, runId, status, summary);
+  return status;
 }
 
 async function saveResults(
@@ -110,10 +114,4 @@ async function withDeadline<T>(work: Promise<T>): Promise<T> {
   } finally {
     clearTimeout(timer);
   }
-}
-
-function messageOf(error: unknown): string {
-  if (!(error instanceof Error)) return String(error).slice(0, MAX_ERROR_LENGTH);
-  const cause = error.cause instanceof Error ? `${error.cause.message}: ` : "";
-  return `${cause}${error.message}`.slice(0, MAX_ERROR_LENGTH);
 }

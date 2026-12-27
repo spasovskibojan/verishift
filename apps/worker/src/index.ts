@@ -1,6 +1,7 @@
 import { DurableObject } from "cloudflare:workers";
 import { type ClaimedSource, connect } from "@verishift/db";
 import { type CheckResult, checkSource } from "./check.ts";
+import { report } from "./report.ts";
 import { runTick } from "./tick.ts";
 
 interface Env {
@@ -8,6 +9,10 @@ interface Env {
   RAW: KVNamespace;
   CHECKER: DurableObjectNamespace<Checker>;
   TICKER: DurableObjectNamespace<Ticker>;
+  // Missing in local runs, which then send nothing.
+  TELEGRAM_BOT_TOKEN?: string;
+  TELEGRAM_CHAT_ID?: string;
+  HEALTHCHECK_URL?: string;
 }
 
 const CHECK_CRON = "*/30 * * * *";
@@ -25,11 +30,19 @@ export class Checker extends DurableObject<Env> {
 
 // Runs one tick. In the cron itself a tick took 9-20 ms of CPU, and Cloudflare may stop it at 10 ms.
 export class Ticker extends DurableObject<Env> {
-  tick(): Promise<void> {
-    const { CHECKER, DATABASE_URL } = this.env;
-    return runTick(connect(DATABASE_URL), async (source) =>
-      CHECKER.get(CHECKER.idFromName(String(source.id)), LOCATION).check(source),
-    );
+  async tick(): Promise<void> {
+    const { CHECKER, DATABASE_URL, TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID, HEALTHCHECK_URL } = this.env;
+    const db = connect(DATABASE_URL);
+    let isGood = false;
+    try {
+      const result = await runTick(db, async (source) =>
+        CHECKER.get(CHECKER.idFromName(String(source.id)), LOCATION).check(source),
+      );
+      isGood = result === "succeeded";
+    } finally {
+      const config = { telegramToken: TELEGRAM_BOT_TOKEN, telegramChatId: TELEGRAM_CHAT_ID, healthcheckUrl: HEALTHCHECK_URL };
+      await report(db, { ...config, fetch }, isGood);
+    }
   }
 }
 

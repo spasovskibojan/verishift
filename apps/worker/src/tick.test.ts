@@ -87,11 +87,12 @@ describe("runTick", () => {
 
   it("marks the run as failed when crashes left no page checked", async () => {
     claim([1, 2]);
-    await runTick(db, async ({ id }) => {
+    const result = await runTick(db, async ({ id }) => {
       if (id === 1) throw new Error("KV PUT failed: 429");
       return failed("timeout", "no_answer");
     });
     expect(store.finishRun).toHaveBeenCalledExactlyOnceWith(db, 5, "failed", expect.objectContaining({ fetched: 0, failed: 2 }));
+    expect(result).toBe("failed");
   });
 
   it("doesn't blame the run when the pages themselves fail", async () => {
@@ -145,7 +146,7 @@ describe("runTick", () => {
 
   it("closes the run when nothing is due", async () => {
     claim([]);
-    await runTick(db, vi.fn());
+    expect(await runTick(db, vi.fn())).toBe("succeeded");
     expect(store.finishRun).toHaveBeenCalledExactlyOnceWith(db, 5, "succeeded", expect.objectContaining({ claimed: 0, error: null }));
   });
 

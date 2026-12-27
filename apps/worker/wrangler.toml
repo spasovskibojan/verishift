@@ -11,6 +11,14 @@ crons = ["*/30 * * * *"]
 [observability]
 enabled = true
 
+# Traces would store the full URL of every request, and the Telegram token is part of one.
+[observability.traces]
+enabled = false
+
+# A deploy without one of them fails.
+[secrets]
+required = ["DATABASE_URL", "TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID", "HEALTHCHECK_URL"]
+
 # HTML of the source pages. `wrangler dev` keeps its own local copy.
 [[kv_namespaces]]
 binding = "RAW"
