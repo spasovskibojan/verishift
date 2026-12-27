@@ -1,4 +1,5 @@
 import type { Block } from "./canonicalize.ts";
+import { withoutMatches } from "./multiset.ts";
 import { normalizeText } from "./normalize.ts";
 
 export interface Fingerprint {
@@ -28,18 +29,8 @@ export interface BlockChanges {
 
 // Ignores the order of the blocks, but counts how often each one appears.
 export function compareBlocks(before: readonly string[], after: readonly string[]): BlockChanges {
-  return { removed: withoutMatches(before, after), added: withoutMatches(after, before) };
-}
-
-function withoutMatches(hashes: readonly string[], others: readonly string[]): string[] {
-  const available = new Map<string, number>();
-  for (const hash of others) available.set(hash, (available.get(hash) ?? 0) + 1);
-
-  return hashes.filter((hash) => {
-    const count = available.get(hash) ?? 0;
-    if (count > 0) available.set(hash, count - 1);
-    return count === 0;
-  });
+  const hashOf = (hash: string) => hash;
+  return { removed: withoutMatches(before, after, hashOf), added: withoutMatches(after, before, hashOf) };
 }
 
 async function sha256(text: string): Promise<string> {
