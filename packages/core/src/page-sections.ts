@@ -7,14 +7,15 @@ const MAX_PLAN_NAME_LENGTH = 30;
 const MAX_PLAN_NAMES = 50;
 const COMMON_PLAN_NAME =
   /\b(?:free|hobby|starter|basic|essentials?|standard|plus|pro|professional|premium|growth|scale|teams?|business|enterprise|ultimate)\b/i;
-const ABOUT_PLANS = /\b(?:compare|plans?|pricing|included)\b/i;
-// Headings that end the description of the plans.
+const ABOUT_PLANS = /\b(?:compare|plans?|pricing|included|add-?ons?)\b/i;
+// Ends the description of the plans.
+const FAQ = /\bfaqs?\b|^questions\b|\b(?:asked|common|pricing|more|any|your|have) questions\b/i;
+// Sections that say nothing about the plans, but can stand between them.
 const OTHER_TOPIC = new RegExp(
   [
-    String.raw`\?$`,
-    String.raw`\bfaqs?\b|^questions\b|\b(?:asked|common|pricing|more|any|your|have) questions\b`,
-    String.raw`^(?:our |happy )?customers$|\bcustomers (?:say|love)\b|\bpeople (?:say|like|love)\b|\b(?:loved|rated|trusted) by\b|\btrusts\b`,
-    String.raw`\btestimonials?\b|^(?:customer )?reviews$|\bstories$|\bcase stud(?:y|ies)\b|^["“”„«‘]`,
+    String.raw`^(?:how|what|which|who|why|when|where|can|could|is|are|am|do|does|did|will|would|should|if|i)\b.*\?$`,
+    String.raw`^(?:our |happy )?customers$|\bcustomers (?:say|love)\b|\bpeople (?:like|love)\b|^what .{1,30} say\b|\b(?:loved|rated|trusted) by\b|\btrusts\b`,
+    String.raw`^(?:customer )?testimonials$|^(?:customer )?reviews$|\bstories$|\bcase stud(?:y|ies)\b|^["“”„«‘]`,
     String.raw`^(?:blog|news|footnotes?|further reading|related\b.*)$`,
   ].join("|"),
   "i",
@@ -79,11 +80,11 @@ function isPriced({ heading, text }: Block): boolean {
 }
 
 function isOtherTopic(heading: string): boolean {
-  return OTHER_TOPIC.test(heading) && !WHAT_IS_INCLUDED.test(heading);
+  return FAQ.test(heading) || (OTHER_TOPIC.test(heading) && !WHAT_IS_INCLUDED.test(heading));
 }
 
-// Plans go from the first price to a heading about something else, such as "FAQ" or "Our customers". A price or the name
-// of a plan starts them again. An unknown section counts as a part of the plans: a useless alert is better than a
+// Plans go from the first price to the FAQ. A price or the name of a plan starts them again. Reviews, customers and
+// single questions between them are left out. An unknown section counts as a part of the plans: a useless alert is better than a
 // missed change.
 function findPlans(blocks: readonly Block[]): boolean[] {
   const priced = blocks.map(isPriced);
@@ -93,8 +94,9 @@ function findPlans(blocks: readonly Block[]): boolean[] {
   let isInPlans = false;
   return blocks.map(({ heading }, index) => {
     if (!heading && hasPricedHeading) return false;
-    if (isOtherTopic(heading)) isInPlans = false;
-    else if (!isInPlans) {
+    if (FAQ.test(heading)) isInPlans = false;
+    if (isOtherTopic(heading)) return false;
+    if (!isInPlans) {
       const isNamedPlan = heading.length <= MAX_PLAN_NAME_LENGTH && COMMON_PLAN_NAME.test(heading);
       isInPlans = Boolean(priced[index]) || isNamedPlan || ABOUT_PLANS.test(heading);
       // The name of a plan can stand right before its price.

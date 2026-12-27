@@ -18,6 +18,7 @@ describe("isButton", () => {
     ["Contact salesLog in", false, true],
     ["Contact sales", true, false],
     ["Contact sales", false, true],
+    ["Join the waitlist", true, false],
     ["Get started with 5 users", true, false],
     ["✓", true, false],
     [`${"Sign up ".repeat(20)}`, true, false],

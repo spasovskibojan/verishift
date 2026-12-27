@@ -2,6 +2,12 @@
 
 Every fixed bug has a test, so it can't come back unnoticed.
 
+## The alert rules missed real changes (27 Dec 2026, review before the release)
+- **Symptom:** 41 of 54 hard cases got no alert, and after the first fix still 23 of 53.
+- **Cause:** plans were found by their distance from a price, and numbers such as "50+ saved replies" were taken for marketing totals.
+- **Fix:** everything from the first price to the FAQ counts as a plan (`packages/core/src/page-sections.ts`). In a new blind test of 55 changes none was missed.
+- **Tests:** `packages/core/src/summarize-change.review.test.ts`.
+
 ## A recheck waited 60 minutes instead of 30 (25 Dec 2026, production)
 - **Symptom:** a page was rechecked after an hour.
 - **Cause:** due pages were taken in order of time. Eight other pages were due a few seconds earlier and took all eight places of the run.

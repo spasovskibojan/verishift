@@ -72,6 +72,39 @@ describe("summarizeChange: a reviewer's important changes", () => {
   });
 });
 
+describe("summarizeChange: plans that are easy to miss", () => {
+  const solo = block("Solo", "$12", "5 channels");
+  const studio = block("Studio", "$39", "25 channels");
+  const faq = [block("FAQ", ""), block("Can I cancel?", "Sure.")];
+
+  it.each<Case>([
+    ["a feature after a strip of reviews",
+      [solo, studio, block("Loved by creators", "Ana"), block("Collaboration", "Approval workflows", "Client portal")],
+      [solo, studio, block("Loved by creators", "Ana"), block("Collaboration", "Client portal")]],
+    ["a feature that sounds like a topic",
+      [block("Grow", ""), block("$49/mo", ""), block("Video testimonials", ""), block("API access", ""), block("White label", "")],
+      [block("Grow", ""), block("$49/mo", ""), block("Video testimonials", ""), block("API access", "")]],
+    ["a plan with a question as its name",
+      [solo, studio, block("Need something bigger?", "Dedicated support engineer", "Contact sales")],
+      [solo, studio, block("Need something bigger?", "Shared support inbox", "Contact sales")]],
+    ["add-ons after the FAQ",
+      [solo, studio, ...faq, block("Add-ons", "Dedicated IP address", "HIPAA compliance")],
+      [solo, studio, ...faq, block("Add-ons", "Dedicated IP address")]],
+    ["a limit after a quoted word",
+      [solo, ...faq, block("Is it unlimited?", '"Unlimited" means up to 10,000 messages per month.')],
+      [solo, ...faq, block("Is it unlimited?", '"Unlimited" means up to 5,000 messages per month.')]],
+    ["a limit that reads like a total", [block("Team", "$39", "1,000+ images generated")], [block("Team", "$39", "500+ images generated")]],
+    ["a limit after join", [block("Team", "$39", "Join 5 workspaces")], [block("Team", "$39", "Join 3 workspaces")]],
+    ["a number in words", [solo, ...faq, block("Can I invite guests?", "You can invite two guests.")], [solo, ...faq, block("Can I invite guests?", "You can invite one guest.")]],
+    ["other rights to the output",
+      [solo, ...faq, block("Do I own it?", "You own everything you create.")],
+      [solo, ...faq, block("Do I own it?", "Output is for personal use only.")]],
+  ])("%s", (_name, before, after) => {
+    expect(summarizeChange(before, after).isImportant).toBe(true);
+    expect(summarizeChange(after, before).isImportant).toBe(true);
+  });
+});
+
 describe("summarizeChange: a reviewer's changes that don't matter", () => {
   it.each<Case>([
     ["button outside", far(block("Ready?", "Get started")), far(block("Ready?", "Sign up"))],
@@ -90,6 +123,9 @@ describe("summarizeChange: a reviewer's changes that don't matter", () => {
     ["review count", far(block("Reviews", "4.7 stars (1,240 reviews)")), far(block("Reviews", "4.7 stars (1,262 reviews)"))],
     ["countdown days", [block("Starter", "$19", "Sale ends in 5 days"), growth], [block("Starter", "$19", "Sale ends in 4 days"), growth]],
     ["countdown days+hours", [block("Starter", "$19", "Sale ends in 5 days 3 hours"), growth], [block("Starter", "$19", "Sale ends in 4 days 9 hours"), growth]],
+    ["short countdown", [block("Starter", "$19", "Sale ends in 02d 14h 33m"), growth], [block("Starter", "$19", "Sale ends in 01d 09h 12m"), growth]],
+    ["total without a plus", far(block("In numbers", "12,450,000 tasks completed")), far(block("In numbers", "12,610,000 tasks completed"))],
+    ["what users say", [starter, growth, block("What our users say", "Marco, podcaster")], [starter, growth, block("What our users say", "Ines, teacher")]],
     ["seats left", [block("Lifetime", "$299", "Only 12 seats left"), growth], [block("Lifetime", "$299", "Only 9 seats left"), growth]],
     ["testimonial no quotes far", far(block("What people say", "This changed how our newsroom works.", "Ana Silva, Editor")), far(block("What people say", "I use it every morning.", "Tom Berg, Producer"))],
     ["testimonial quoted right after plans", [starter, growth, block("Loved by writers", "“It saves me hours.”", "Ana Silva"), ...story], [starter, growth, block("Loved by writers", "“My whole team uses it.”", "Tom Berg"), ...story]],
