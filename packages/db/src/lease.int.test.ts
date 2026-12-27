@@ -2,8 +2,8 @@ import { Pool } from "@neondatabase/serverless";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/neon-serverless";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { claimDueSources } from "./lease.ts";
-import { changes } from "./schema.ts";
+import { claimDueSources, type Database } from "./lease.ts";
+import { changes, sources } from "./schema.ts";
 import { saveVersion } from "./snapshots.ts";
 import { devUrl, type NewSource, TestCompany } from "./testing/dev-database.ts";
 
@@ -25,9 +25,11 @@ describe.skipIf(!devUrl)("claimDueSources on Neon dev", { timeout: 60_000 }, () 
     await company.remove();
   }, 60_000);
 
-  // Exactly as many rows as all claims take together, so no real source is claimed.
+  // Rechecks from the year 2000 go before every real page, and there are exactly as many as all claims take.
+  const firstInLine = (count: number): NewSource[] => Array.from({ length: count }, () => ({ candidateStreak: 1 }));
+
   it("gives five parallel claims 20 different sources", async () => {
-    const ids = await company.addSources(Array.from({ length: 20 }, () => ({})));
+    const ids = await company.addSources(firstInLine(20));
     const claims = await Promise.all(Array.from({ length: 5 }, () => claimDueSources(db, 4)));
 
     expect(claims.map((claim) => claim.length)).toEqual([4, 4, 4, 4, 4]);
@@ -35,7 +37,7 @@ describe.skipIf(!devUrl)("claimDueSources on Neon dev", { timeout: 60_000 }, () 
   });
 
   it("doesn't wait for a claim that is still open", async () => {
-    const ids = await company.addSources(Array.from({ length: 8 }, () => ({})));
+    const ids = await company.addSources(firstInLine(8));
     const client = await pool.connect();
     try {
       await client.query("BEGIN");
@@ -53,19 +55,24 @@ describe.skipIf(!devUrl)("claimDueSources on Neon dev", { timeout: 60_000 }, () 
     }
   });
 
-  // Claims every due source, so the transaction is always rolled back.
-  const isClaimed = async (row: NewSource) => {
+  // Reserves all other sources, so only those of this test can be claimed. Everything is rolled back at the end.
+  const alone = async <T>(run: (tx: Database) => Promise<T>): Promise<T> => {
     const client = await pool.connect();
     try {
       await client.query("BEGIN");
-      const tx = drizzle(client);
-      const [id] = await company.addSources([row], tx);
-      return (await claimDueSources(tx, 10_000)).some((source) => source.id === id);
+      await client.query("UPDATE sources SET lease_until = now() + interval '1 hour' WHERE position($1 in url) = 0", [company.name]);
+      return await run(drizzle(client));
     } finally {
       await client.query("ROLLBACK");
       client.release();
     }
   };
+
+  const isClaimed = (row: NewSource) =>
+    alone(async (tx) => {
+      await company.addSources([row], tx);
+      return (await claimDueSources(tx)).length === 1;
+    });
 
   it.each<[string, boolean, NewSource]>([
     ["a due source", true, {}],
@@ -82,7 +89,7 @@ describe.skipIf(!devUrl)("claimDueSources on Neon dev", { timeout: 60_000 }, () 
 
   it("returns a new source without a baseline", async () => {
     const [id] = await company.addSources([{ failCount: 2 }]);
-    expect(await claimDueSources(db, 1)).toEqual([
+    expect(await alone((tx) => claimDueSources(tx, 1))).toEqual([
       {
         id,
         url: expect.stringContaining(company.name),
@@ -100,8 +107,7 @@ describe.skipIf(!devUrl)("claimDueSources on Neon dev", { timeout: 60_000 }, () 
 
   it("takes a recheck before pages that have waited longer", async () => {
     const ids = await company.addSources([{}, {}, { candidateStreak: 1 }]);
-    const first = await claimDueSources(db, 1);
-    const others = await claimDueSources(db, 2);
+    const [first, others] = await alone(async (tx) => [await claimDueSources(tx, 1), await claimDueSources(tx, 2)] as const);
     expect(first.map(({ id }) => id)).toEqual([ids[2]]);
     expect(sorted(others.map(({ id }) => id))).toEqual(ids.slice(0, 2));
   });
@@ -109,7 +115,7 @@ describe.skipIf(!devUrl)("claimDueSources on Neon dev", { timeout: 60_000 }, () 
   it("asks for robots.txt again after a week", async () => {
     const hoursAgo = [null, 167, 169];
     await company.addSources(hoursAgo.map((hours) => ({ robotsCheckedAt: hours === null ? null : inMinutes(-hours * 60) })));
-    const claimed = await claimDueSources(db, 3);
+    const claimed = await alone((tx) => claimDueSources(tx, 3));
     expect(claimed.sort((a, b) => a.id - b.id).map(({ isRobotsCheckDue }) => isRobotsCheckDue)).toEqual([true, false, true]);
   });
 
@@ -121,17 +127,11 @@ describe.skipIf(!devUrl)("claimDueSources on Neon dev", { timeout: 60_000 }, () 
       canonVersion: 3, contentHash: "a", blocks: [], blockHashes: ["x", "y"], rawKey: "raw/a",
     };
     await saveVersion(db, { ...version, etag: '"a"', lastModified: "Tue, 22 Dec 2026 10:00:00 GMT" });
-    const claimAgain = async () => {
-      const client = await pool.connect();
-      try {
-        await client.query("BEGIN");
-        await client.query("UPDATE sources SET next_check_at = '2000-01-01' WHERE id = $1", [id]);
-        return (await claimDueSources(drizzle(client), 1))[0];
-      } finally {
-        await client.query("ROLLBACK");
-        client.release();
-      }
-    };
+    const claimAgain = () =>
+      alone(async (tx) => {
+        await tx.update(sources).set({ nextCheckAt: inMinutes(0) }).where(eq(sources.id, id!));
+        return (await claimDueSources(tx, 1))[0];
+      });
 
     expect(await claimAgain()).toMatchObject({
       id,
