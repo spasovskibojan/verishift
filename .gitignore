@@ -1,7 +1,9 @@
 node_modules/
 dist/
+out/
 .wrangler/
 .next/
+next-env.d.ts
 coverage/
 *.tsbuildinfo
 data/
@@ -18,3 +20,6 @@ notes/
 !.dev.vars.example
 .env*
 !.env.example
+
+# Written again by every `next dev`
+apps/web/AGENTS.md

@@ -1,0 +1,97 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI Variable", system-ui, sans-serif;
+  --color-paper: light-dark(#f4f4f2, #0e0f10);
+  --color-surface: light-dark(#ffffff, #1a1b1e);
+  --color-ink: light-dark(#17181a, #f1f1ef);
+  --color-quiet: light-dark(#5c6066, #a2a6ad);
+  --color-line: light-dark(#e6e6e2, #2d2f33);
+  --color-link: light-dark(#0b57c2, #82b4ff);
+  --color-old: light-dark(#a02a1f, #ff9d92);
+  --color-new: light-dark(#14683a, #7fdca4);
+}
+
+:root {
+  color-scheme: light dark;
+}
+
+body {
+  background: var(--color-paper);
+  color: var(--color-ink);
+  font-optical-sizing: auto;
+}
+
+/* Large text needs tighter letters and lines than body text. */
+.display {
+  font-size: clamp(2.25rem, 1.4rem + 3.8vw, 4rem);
+  line-height: 1.05;
+  letter-spacing: -0.028em;
+  font-weight: 650;
+  text-wrap: balance;
+}
+
+/* The content scrolls under the bar and fades at its edge, without a hard line. */
+.bar {
+  background: color-mix(in srgb, var(--color-paper) 72%, transparent);
+  backdrop-filter: blur(20px) saturate(180%);
+}
+.bar::after {
+  content: "";
+  position: absolute;
+  inset: 100% 0 auto;
+  height: 0.75rem;
+  pointer-events: none;
+  background: linear-gradient(color-mix(in srgb, var(--color-paper) 72%, transparent), transparent);
+}
+
+.link {
+  color: var(--color-link);
+  text-underline-offset: 0.2em;
+}
+.link:hover {
+  text-decoration-line: underline;
+}
+
+/* Answers when the finger goes down, and returns more slowly. */
+.link,
+.press {
+  transition: opacity 300ms ease-out;
+}
+.link:active,
+.press:active {
+  opacity: 0.5;
+  transition-duration: 0ms;
+}
+
+.card {
+  background: var(--color-surface);
+  border-radius: 1.25rem;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.04), 0 8px 24px -12px rgb(0 0 0 / 0.1);
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-link);
+  outline-offset: 3px;
+  border-radius: 4px;
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .bar {
+    background: var(--color-paper);
+    backdrop-filter: none;
+  }
+}
+@media (prefers-contrast: more) {
+  :root {
+    --color-quiet: var(--color-ink);
+    --color-line: var(--color-ink);
+  }
+  .bar {
+    background: var(--color-paper);
+    border-bottom: 1px solid var(--color-ink);
+  }
+  .card {
+    border: 1px solid var(--color-ink);
+  }
+}
