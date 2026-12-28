@@ -18,32 +18,31 @@ describe("formatTime", () => {
 });
 
 describe("shownPlaces", () => {
-  const long = "x".repeat(200);
+  const plain = (text: string) => [{ text, isChanged: false }];
 
-  it("shows the old and the new lines", () => {
-    expect(shownPlaces({ sections: [section("Pro")], reordered: [] })).toEqual({ places: [section("Pro")], longTexts: null, hidden: 0 });
+  it("puts an old line next to the new one, and marks what is different", () => {
+    const { places } = shownPlaces({ sections: [section("Pro", ["$20 per user"], ["$25 per user"])], reordered: [] });
+    const price = (amount: string) => [...plain("$"), { text: amount, isChanged: true }, ...plain(" per user")];
+    expect(places).toEqual([{ heading: "Pro", replaced: [{ before: price("20"), after: price("25") }], removed: [], added: [], hidden: 0 }]);
   });
 
-  it("shows none of the lines when one of them is too long, so no old price stands alone", () => {
-    const { places, longTexts } = shownPlaces({ sections: [section("Pro", ["$20"], [`$25 ${long}`])], reordered: [] });
-    expect(places).toEqual([]);
-    expect(longTexts).toBe("Longer texts changed in Pro.");
+  it("shows the changed words of a long text", () => {
+    const text = (word: string) => `${"same ".repeat(100)}${word}${" same".repeat(100)}`;
+    const { places } = shownPlaces({ sections: [section("Pro", [text("old")], [text("new")])], reordered: [] });
+    expect(places[0]!.replaced[0]!.after).toContainEqual({ text: "new", isChanged: true });
   });
 
-  it("names the places with long texts once and counts the others", () => {
-    const sections = ["Free", "Basic", "Basic", "", long].map((name) => section(name, [long]));
-    expect(shownPlaces({ sections, reordered: [] }).longTexts).toBe("Longer texts changed in Free, Basic and 2 more places.");
+  it("keeps lines without a partner apart", () => {
+    const { places } = shownPlaces({ sections: [section("Pro", ["Monthly"], ["SSO"])], reordered: [] });
+    expect(places[0]).toMatchObject({ replaced: [], removed: [plain("Monthly")], added: [plain("SSO")] });
   });
 
-  it("counts long texts when none of their places has a usable name", () => {
-    const describeLong = (names: string[]) => shownPlaces({ sections: names.map((name) => section(name, [long])), reordered: [] }).longTexts;
-    expect(describeLong([""])).toBe("A longer text changed.");
-    expect(describeLong(["", long])).toBe("2 longer texts changed.");
-  });
-
-  it("counts the places that are left out", () => {
-    const { places, hidden } = shownPlaces({ sections: ["A", "B", "C", "D", "E"].map((name) => section(name)), reordered: ["F"] });
-    expect(places.map(({ heading }) => heading)).toEqual(["A", "B", "C"]);
+  it("counts the lines and the places that are left out", () => {
+    const { places, hidden } = shownPlaces({
+      sections: [section("A", [], ["a", "b", "c", "d", "e", "f"]), ...["B", "C", "D", "E"].map((name) => section(name))],
+      reordered: ["F"],
+    });
+    expect(places.map((place) => [place.heading, place.hidden])).toEqual([["A", 2], ["B", 0], ["C", 0]]);
     expect(hidden).toBe(3);
   });
 });

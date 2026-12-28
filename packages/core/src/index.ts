@@ -1,5 +1,6 @@
 export * from "./blocks.ts";
 export * from "./canonicalize.ts";
+export { changedLines, type LineChange, shorten, type TextPart, textOf } from "./changed-lines.ts";
 export * from "./fetch.ts";
 export * from "./guard.ts";
 export * from "./normalize-url.ts";

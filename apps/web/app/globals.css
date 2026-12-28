@@ -9,7 +9,9 @@
   --color-line: light-dark(#e6e6e2, #2d2f33);
   --color-link: light-dark(#0b57c2, #82b4ff);
   --color-old: light-dark(#a02a1f, #ff9d92);
+  --color-old-wash: light-dark(#fbe3e0, #4a2320);
   --color-new: light-dark(#14683a, #7fdca4);
+  --color-new-wash: light-dark(#d9f0e1, #17402a);
 }
 
 :root {

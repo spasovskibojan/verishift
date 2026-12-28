@@ -1,10 +1,8 @@
+import { changedLines, type LineChange } from "@verishift/core";
 import type { ChangeDetails, PublicChange } from "@verishift/db";
 
 const MAX_PLACES = 3;
-const MAX_LINES = 6;
-const MAX_LINE_LENGTH = 160;
-const MAX_NAMES = 4;
-const MAX_NAME_LENGTH = 60;
+const MAX_LINE_CHANGES = 4;
 
 const DAY = new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", day: "numeric", month: "long", year: "numeric" });
 const DAY_AND_TIME = new Intl.DateTimeFormat("en-GB", {
@@ -15,19 +13,17 @@ const DAY_AND_TIME = new Intl.DateTimeFormat("en-GB", {
   minute: "2-digit",
   hourCycle: "h23",
 });
-const LIST = new Intl.ListFormat("en-GB");
 
 export interface Day {
   name: string;
   changes: PublicChange[];
 }
 
-type Place = ChangeDetails["sections"][number];
-
-export interface ShownPlaces {
-  places: Place[];
-  // Places with lines that are too long for a list. An old line is never shown without its new one.
-  longTexts: string | null;
+export interface Place {
+  heading: string;
+  replaced: Required<LineChange>[];
+  removed: NonNullable<LineChange["before"]>[];
+  added: NonNullable<LineChange["after"]>[];
   hidden: number;
 }
 
@@ -46,29 +42,20 @@ export function groupByDay(changes: PublicChange[]): Day[] {
   return days;
 }
 
-export function shownPlaces({ sections, reordered }: ChangeDetails): ShownPlaces {
-  const short = sections.filter(fitsInList);
-  const long = sections.filter((section) => !fitsInList(section));
-  const places = short.slice(0, MAX_PLACES);
+// The first changed places of a page, and how many more there are.
+export function shownPlaces({ sections, reordered }: ChangeDetails): { places: Place[]; hidden: number } {
+  const places = sections.slice(0, MAX_PLACES).map(placeOf);
+  return { places, hidden: sections.length - places.length + reordered.length };
+}
+
+function placeOf(section: ChangeDetails["sections"][number]): Place {
+  const changes = changedLines(section);
+  const shown = changes.slice(0, MAX_LINE_CHANGES);
   return {
-    places,
-    longTexts: long.length > 0 ? describeLongTexts(long) : null,
-    hidden: short.length - places.length + reordered.length,
+    heading: section.heading,
+    replaced: shown.flatMap(({ before, after }) => (before && after ? [{ before, after }] : [])),
+    removed: shown.flatMap(({ before, after }) => (before && !after ? [before] : [])),
+    added: shown.flatMap(({ before, after }) => (after && !before ? [after] : [])),
+    hidden: changes.length - shown.length,
   };
-}
-
-function fitsInList({ removed, added }: Place): boolean {
-  const lines = [...removed, ...added];
-  return lines.length <= MAX_LINES && lines.every((line) => line.length <= MAX_LINE_LENGTH);
-}
-
-function describeLongTexts(places: Place[]): string {
-  const names = [...new Set(places.map(({ heading }) => heading))]
-    .filter((name) => name && name.length <= MAX_NAME_LENGTH)
-    .slice(0, MAX_NAMES);
-  if (names.length === 0) return places.length === 1 ? "A longer text changed." : `${places.length} longer texts changed.`;
-
-  const unnamed = places.filter(({ heading }) => !names.includes(heading)).length;
-  const rest = unnamed > 0 ? [`${unnamed} more ${unnamed === 1 ? "place" : "places"}`] : [];
-  return `Longer texts changed in ${LIST.format([...names, ...rest])}.`;
 }

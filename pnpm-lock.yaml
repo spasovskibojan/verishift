@@ -235,6 +235,9 @@ importers:
 
   apps/web:
     dependencies:
+      '@verishift/core':
+        specifier: workspace:*
+        version: link:../../packages/core
       '@verishift/db':
         specifier: workspace:*
         version: link:../../packages/db

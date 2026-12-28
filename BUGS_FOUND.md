@@ -11,7 +11,7 @@ Every fixed bug has a test, so it can't come back unnoticed.
 ## A message could still lose half of a price change (27 Dec 2026, review)
 - **Symptom:** the 12-line limit could show an old price without the new one, and a price at the end of a long line was cut off when many other words changed too.
 - **Cause:** the limit counted single lines, and a long line was cut from its start.
-- **Fix:** old and new lines stay together, and changed prices are kept when there is no room for every difference (`apps/worker/src/messages.ts`, `word-diff.ts`).
+- **Fix:** old and new lines stay together, and changed prices are kept when there is no room for every difference (`apps/worker/src/messages.ts`, `packages/core/src/changed-lines.ts`).
 - **Tests:** `never shows an old price without the new one`, `shows a price at the end of a long line with many other changes`.
 
 ## A run could need 53 of 50 requests (27 Dec 2026, review)
@@ -23,7 +23,7 @@ Every fixed bug has a test, so it can't come back unnoticed.
 ## A message could hide the price that changed (27 Dec 2026, review)
 - **Symptom:** when many lines changed, only old lines were shown. In a long line only the first difference was visible.
 - **Cause:** all old lines came before the new ones and the list was cut at 12. Lines were compared by their position.
-- **Fix:** every old line stands next to the new one that is most like it, prices first, and long lines show only the changed words (`apps/worker/src/messages.ts`, `word-diff.ts`).
+- **Fix:** every old line stands next to the new one that is most like it, prices first, and long lines show only the changed words (`apps/worker/src/messages.ts`, `packages/core/src/changed-lines.ts`).
 - **Tests:** `never hides a changed price behind many other lines`, `shows every difference of a long line`.
 
 ## Crashed checks looked like a good run (27 Dec 2026, review)

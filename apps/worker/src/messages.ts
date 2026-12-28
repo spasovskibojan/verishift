@@ -1,15 +1,11 @@
-import { type ChangedSection, type ChangeSummary, hasPrice, summarizeChange } from "@verishift/core";
+import { type ChangedSection, changedLines, type ChangeSummary, hasPrice, shorten, summarizeChange, textOf } from "@verishift/core";
 import type { ChangedPage, DigestWeek, PendingAlert, WeekSummary } from "@verishift/db";
 import type { TelegramMessage } from "./telegram.ts";
-import { changedPart, mostAlike } from "./word-diff.ts";
 
 // Telegram's own limit is 4,096.
 const MAX_MESSAGE_LENGTH = 4_000;
 const MAX_LINE_LENGTH = 160;
 const MAX_CHANGED_LINES = 12;
-const MAX_CHANGED_LINE_LENGTH = 230;
-// Finding the lines that belong together compares each with each.
-const MAX_COMPARED_LINES = 30;
 const MAX_LISTED = 40;
 const ELLIPSIS = "…";
 
@@ -100,7 +96,8 @@ function describeChange({ sections, reordered }: ChangeSummary): string {
   let hidden = 0;
   for (const section of pricesFirst(sections)) {
     const shown: string[] = [];
-    for (const lines of changedLines(section)) {
+    for (const { before, after } of changedLines(section)) {
+      const lines = [...(before ? [`- ${textOf(before)}`] : []), ...(after ? [`+ ${textOf(after)}`] : [])];
       // An old line never stands without its new one.
       if (lines.length > room) room = 0;
       else shown.push(...lines);
@@ -117,38 +114,6 @@ function describeChange({ sections, reordered }: ChangeSummary): string {
 function pricesFirst(sections: ChangedSection[]): ChangedSection[] {
   const hasPriceChange = ({ removed, added }: ChangedSection) => [...removed, ...added].some(hasPrice);
   return [...sections.filter(hasPriceChange), ...sections.filter((section) => !hasPriceChange(section))];
-}
-
-// Every old line together with the new one that is most like it, prices first.
-function changedLines(section: ChangedSection): string[][] {
-  const removed = pricedFirst(section.removed).slice(0, MAX_COMPARED_LINES);
-  const added = pricedFirst(section.added).slice(0, MAX_COMPARED_LINES);
-  const changes = removed.map((before): { before?: string; after?: string } => {
-    const match = mostAlike(before, added);
-    return match === -1 ? { before } : { before, after: added.splice(match, 1)[0]! };
-  });
-  changes.push(...added.map((after) => ({ after })));
-
-  const isPriced = ({ before = "", after = "" }) => hasPrice(before) || hasPrice(after);
-  return [...changes.filter(isPriced), ...changes.filter((change) => !isPriced(change))].map(({ before, after }) => [
-    ...(before === undefined ? [] : [`- ${shownPart(before, after)}`]),
-    ...(after === undefined ? [] : [`+ ${shownPart(after, before)}`]),
-  ]);
-}
-
-function pricedFirst(lines: string[]): string[] {
-  return [...lines.filter(hasPrice), ...lines.filter((line) => !hasPrice(line))];
-}
-
-function shownPart(line: string, other?: string): string {
-  const isLong = line.length > MAX_LINE_LENGTH;
-  return shorten(isLong && other !== undefined ? changedPart(line, other, MAX_CHANGED_LINE_LENGTH) : line, MAX_CHANGED_LINE_LENGTH);
-}
-
-function shorten(text: string, maxLength: number): string {
-  if (text.length <= maxLength) return text;
-  // Never half an emoji: Telegram doesn't accept it.
-  return text.slice(0, maxLength - ELLIPSIS.length).replace(/[\uD800-\uDBFF]$/, "") + ELLIPSIS;
 }
 
 function listOf(items: string[]): string {

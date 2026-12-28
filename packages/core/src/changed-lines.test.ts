@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { changedPart, mostAlike } from "./word-diff.ts";
+import { changedLines, changedPart as changedParts, mostAlike, textOf } from "./changed-lines.ts";
 
 const filler = "the same words stand here and say nothing new at all ".repeat(8);
+
+const changedPart = (...args: Parameters<typeof changedParts>) => textOf(changedParts(...args));
+const marked = (parts: ReturnType<typeof changedParts> = []) => parts.map(({ text, isChanged }) => (isChanged ? `[${text}]` : text)).join("");
 
 describe("changedPart", () => {
   it("shows every difference of a long line, also a price at its end", () => {
@@ -53,5 +56,28 @@ describe("mostAlike", () => {
 
   it("finds nothing when no word is the same", () => {
     expect(mostAlike("$79", ["Get in touch, please"])).toBe(-1);
+  });
+});
+
+describe("changedLines", () => {
+  it("marks the words that are different, and nothing where a word is only missing", () => {
+    const [change] = changedLines({ removed: ["API, MCP, and CLI access"], added: ["API and CLI access"] });
+    expect(marked(change!.before)).toBe("API[, MCP,] and CLI access");
+    expect(marked(change!.after)).toBe("API and CLI access");
+  });
+
+  it("shortens long lines around the marked words", () => {
+    const [change] = changedLines({ removed: [`${filler}Credits cover replies. ${filler}`], added: [`${filler}Credits cover calls and replies. ${filler}`] });
+    expect(marked(change!.after)).toMatch(/^….*Credits cover \[calls and \]replies\..*…$/);
+    expect(textOf(change!.after!).length).toBeLessThanOrEqual(230);
+  });
+
+  it("puts a changed price first and keeps a line without a partner alone", () => {
+    const changes = changedLines({ removed: ["Free support", "Pro $20 per month"], added: ["Pro $25 per month", "SSO"] });
+    expect(changes.map(({ before, after }) => [marked(before), marked(after)])).toEqual([
+      ["Pro $[20] per month", "Pro $[25] per month"],
+      ["Free support", ""],
+      ["", "SSO"],
+    ]);
   });
 });

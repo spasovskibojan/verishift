@@ -10,6 +10,7 @@
     "test": "vitest run --passWithNoTests"
   },
   "dependencies": {
+    "@verishift/core": "workspace:*",
     "@verishift/db": "workspace:*",
     "next": "catalog:",
     "react": "catalog:",
