@@ -4,8 +4,8 @@ import type { HttpDatabase } from "./database.ts";
 import type { Database } from "./lease.ts";
 import type { alertKind } from "./schema.ts";
 
-// Each alert can need 3 requests, and Cloudflare allows 50 in one run.
-export const ALERT_LIMIT = 8;
+// Each alert can need 4 requests, and Cloudflare allows 50 in one run.
+export const ALERT_LIMIT = 7;
 // Longer than one run needs to send all its alerts.
 const RESERVATION = sql`interval '5 minutes'`;
 

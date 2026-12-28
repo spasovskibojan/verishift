@@ -50,7 +50,7 @@ export async function findDueDigest(db: HttpDatabase, now = new Date()): Promise
   return rows[0] ?? null;
 }
 
-// Our own test page is left out, except in the number of checks.
+// The lists leave out our own test page. The numbers come from whole runs, so they include it.
 export async function readWeek(db: HttpDatabase, { start, end }: DigestWeek): Promise<WeekSummary> {
   const { rows } = await db.execute<{ summary: WeekSummary }>(sql`
     WITH week_runs AS (
