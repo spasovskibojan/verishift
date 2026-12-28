@@ -18,7 +18,8 @@ A bad source URL or a redirect could point the fetcher at an internal address (S
 `fetchPage()` in `packages/core/src/fetch.ts` is the only code that downloads a source page.
 
 - Redirects are followed by hand, at most 5, and every hop goes through `checkUrl()` before it is requested.
-- A redirect must keep the last two hostname labels of the source. Otherwise the result is `redirected` and a person decides.
+- A redirect must keep the last two hostname labels of the source. Otherwise the result is `redirected`, which counts as a failure: after three in a row the checks stop and a person decides.
+- A redirect is not followed when the robots.txt of the new address forbids it. If that file can't be read within 3 s, the redirect is followed.
 - One 10 s timeout covers all hops and the body.
 - The 4 MB limit counts decompressed bytes while streaming, so a compression bomb is cut off early.
 - Only `text/html` is read. Scripts are never executed.

@@ -3,7 +3,7 @@
 Checks the pricing pages and changelogs of AI companies and reports only verified changes, each with proof (before/after snapshot, exact numbers, source link).
 
 ## How to work
-- Stack: TypeScript strict, pnpm workspace (`apps/worker`, `apps/web`, `packages/core`, `packages/db`), Cloudflare Workers (cron), Neon Postgres + Drizzle, Next.js on Vercel Hobby, Vitest.
+- Stack: TypeScript strict, pnpm workspace (`apps/worker`, `apps/web`, `packages/core`, `packages/db`), Cloudflare Workers (cron), Neon Postgres + Drizzle, Next.js as static files on Cloudflare, Vitest.
 - Libraries: only those approved in `docs/adr/001-stack.md`, at the pinned versions in `pnpm-workspace.yaml`. Ask before adding anything else.
 - Free tiers only. Limits come from the vendors' own pages (see ADR-001), never from memory.
 
@@ -14,5 +14,5 @@ Checks the pricing pages and changelogs of AI companies and reports only verifie
 - Secrets live only in `.dev.vars` and `.env*.local`, which are gitignored. Run `git status` before every commit. If a connection string or key shows up, stop.
 - `packages/core` has no Cloudflare-specific code, so it can run on Lambda later.
 - Timestamps are `timestamptz`.
-- Neon region: AWS Europe Central 1 (Frankfurt). Vercel functions use the same region.
+- Neon region: AWS Europe Central 1 (Frankfurt).
 - No AI attribution lines in commits or PRs.

@@ -4,7 +4,7 @@ export interface RawPage {
   html: string;
 }
 
-// Stored without gzip: 1 GB holds about 1,400 full pages, and only new versions are written.
+// Stored without gzip: 1 GB holds about 2,000 full pages, and only new versions are written.
 export async function putRaw(kv: KVNamespace, { sourceId, fetchedAt, html }: RawPage): Promise<string> {
   const key = `raw/${sourceId}/${fetchedAt.toISOString()}.html`;
   await kv.put(key, html);

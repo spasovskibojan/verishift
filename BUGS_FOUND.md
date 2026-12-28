@@ -2,6 +2,24 @@
 
 Every fixed bug has a test, so it can't come back unnoticed.
 
+## robots.txt was not asked after a redirect (27 Dec 2026, review)
+- **Symptom:** when an allowed page redirected to a forbidden address of the same site, we downloaded it. None of the 30 pages redirected on 27 Dec.
+- **Cause:** only the address from our list was checked.
+- **Fix:** the robots.txt of the new address is asked before every redirect (`packages/core/src/fetch.ts`, `apps/worker/src/check.ts`).
+- **Test:** `never downloads the new address when the site forbids it`.
+
+## A message could still lose half of a price change (27 Dec 2026, review)
+- **Symptom:** the 12-line limit could show an old price without the new one, and a price at the end of a long line was cut off when many other words changed too.
+- **Cause:** the limit counted single lines, and a long line was cut from its start.
+- **Fix:** old and new lines stay together, and changed prices are kept when there is no room for every difference (`apps/worker/src/messages.ts`, `word-diff.ts`).
+- **Tests:** `never shows an old price without the new one`, `shows a price at the end of a long line with many other changes`.
+
+## A run could need 53 of 50 requests (27 Dec 2026, review)
+- **Symptom:** none yet. With eight alerts that all need every retry, Cloudflare would stop the run.
+- **Cause:** an alert was counted with 3 requests, but it can need 4.
+- **Fix:** at most 7 alerts per run (`packages/db/src/alerts.ts`). The count is in ADR-001.
+- **Test:** `keeps the worst run within Cloudflare's limit of requests`.
+
 ## A message could hide the price that changed (27 Dec 2026, review)
 - **Symptom:** when many lines changed, only old lines were shown. In a long line only the first difference was visible.
 - **Cause:** all old lines came before the new ones and the list was cut at 12. Lines were compared by their position.
@@ -41,7 +59,7 @@ Every fixed bug has a test, so it can't come back unnoticed.
 ## Pages were blamed for our own crashes (24 Dec 2026, review)
 - **Symptom:** three crashes of our own would have stopped the checks of a healthy page.
 - **Cause:** a crash raised the same counter as a failure of the page.
-- **Fix:** crashes don't count, and neither do timeouts when no page of the run answered (`apps/worker/src/tick.ts`).
+- **Fix:** crashes don't count, and neither do timeouts when none of at least 3 pages answered (`apps/worker/src/tick.ts`).
 - **Test:** `saves every kind of result, also when one check crashes`.
 
 ## One character stopped a page from being saved (24 Dec 2026, review)
