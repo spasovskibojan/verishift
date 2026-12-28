@@ -270,6 +270,54 @@ describe("checkSource: robots.txt", () => {
   });
 });
 
+describe("checkSource: robots.txt after a redirect", () => {
+  const checkRedirect = async (robots: Response) => {
+    const answers: Record<string, Response> = {
+      "https://acme.com/pricing": new Response(null, { status: 301, headers: { Location: "https://www.acme.com/private/pricing" } }),
+      "https://www.acme.com/robots.txt": robots,
+      "https://www.acme.com/private/pricing": new Response(null, { status: 304 }),
+    };
+    const fetch = vi.fn(async (url: string) => answers[url]!);
+    const result = await checkSource(source(), { db, raw: kv as unknown as KVNamespace, fetch });
+    return { result, urls: fetch.mock.calls.map(([url]) => url) };
+  };
+
+  it("never downloads the new address when the site forbids it", async () => {
+    const { result, urls } = await checkRedirect(new Response("User-agent: *\nDisallow: /private/"));
+    expect(urls).toEqual(["https://acme.com/pricing", "https://www.acme.com/robots.txt"]);
+    expect(result).toEqual({
+      status: "failed",
+      failure: { kind: "forbidden", reason: "robots_disallowed", retryAfterSeconds: null },
+      isFetched: false,
+      isRobotsAllowed: false,
+      subrequests: 2,
+    });
+    expectNothingWritten();
+  });
+
+  it("follows an allowed redirect and counts all requests", async () => {
+    const { result, urls } = await checkRedirect(new Response("User-agent: *\nDisallow: /admin"));
+    expect(urls.at(-1)).toBe("https://www.acme.com/private/pricing");
+    expect(result).toMatchObject({ status: "unchanged", subrequests: 3 });
+  });
+
+  it("still downloads the page when the new robots.txt never answers", async () => {
+    const realTimeout = AbortSignal.timeout.bind(AbortSignal);
+    vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => realTimeout(ms / 50));
+    const fetch = vi.fn(async (url: string, init: RequestInit) => {
+      init.signal!.throwIfAborted();
+      if (url === "https://acme.com/pricing") {
+        return new Response(null, { status: 301, headers: { Location: "https://www.acme.com/pricing" } });
+      }
+      if (url === "https://www.acme.com/pricing") return new Response(null, { status: 304 });
+      return new Promise<Response>((_, reject) => init.signal!.addEventListener("abort", () => reject(init.signal!.reason)));
+    });
+    const result = await checkSource(source(), { db, raw: kv as unknown as KVNamespace, fetch });
+    vi.mocked(AbortSignal.timeout).mockRestore();
+    expect(result).toMatchObject({ status: "unchanged" });
+  });
+});
+
 describe("checkSource: failures write nothing", () => {
   it.each<[string, Failure["kind"], boolean, Response]>([
     ["no_prices", "other", true, html(`<h1>Pricing</h1><p>Contact sales</p>${filler}`)],

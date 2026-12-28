@@ -8,10 +8,10 @@ export type RobotsAnswer = "allowed" | "disallowed" | "unknown";
 // Asks the site whether we may read a page. "unknown" means that the last answer still counts.
 export async function checkRobots(
   pageUrl: string,
-  { fetch }: { fetch: FetchFn },
+  { fetch, timeoutMs }: { fetch: FetchFn; timeoutMs?: number },
 ): Promise<{ answer: RobotsAnswer; subrequests: number }> {
   const robotsUrl = new URL("/robots.txt", pageUrl).href;
-  const file = await fetchPage(robotsUrl, { fetch, purpose: "robots" });
+  const file = await fetchPage(robotsUrl, { fetch, purpose: "robots", timeoutMs });
   const { subrequests } = file;
 
   if (file.status === "ok") {

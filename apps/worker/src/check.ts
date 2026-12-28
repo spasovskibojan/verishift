@@ -24,7 +24,10 @@ import { decideContent, type Failure } from "./state.ts";
 
 // One KV read and one database call.
 const RECLEAN_CALLS = 2;
+// Less than the 10 s of the page, so a slow robots.txt can't use up the time of the download.
+const REDIRECT_ROBOTS_TIMEOUT_MS = 3_000;
 const REFUSED_STATUSES = new Set([403, 429]);
+const FORBIDDEN: Failure = { kind: "forbidden", reason: "robots_disallowed", retryAfterSeconds: null };
 
 export interface CheckDependencies {
   db: HttpDatabase;
@@ -51,8 +54,7 @@ export async function checkSource(source: ClaimedSource, dependencies: CheckDepe
 
   const robots = await checkRobots(source.url, dependencies);
   if (robots.answer === "disallowed") {
-    const failure: Failure = { kind: "forbidden", reason: "robots_disallowed", retryAfterSeconds: null };
-    return { status: "failed", failure, isFetched: false, isRobotsAllowed: false, subrequests: robots.subrequests };
+    return { status: "failed", failure: FORBIDDEN, isFetched: false, isRobotsAllowed: false, subrequests: robots.subrequests };
   }
   const page = await checkPage(source, dependencies);
   return { ...page, isRobotsAllowed: robots.answer === "allowed", subrequests: robots.subrequests + page.subrequests };
@@ -62,8 +64,14 @@ async function checkPage(source: ClaimedSource, { db, raw, fetch }: CheckDepende
   // A 304 only means "same as the baseline" when the validators and the cleaner are the baseline's.
   const canUseValidators = source.candidate === null && source.baseline?.canonVersion === CANON_VERSION;
   const validators = canUseValidators ? { etag: source.etag, lastModified: source.lastModified } : {};
-  const page = await fetchPage(source.url, { fetch, ...validators });
-  let { subrequests } = page;
+  let subrequests = 0;
+  const mayFollow = async (url: string) => {
+    const robots = await checkRobots(url, { fetch, timeoutMs: REDIRECT_ROBOTS_TIMEOUT_MS });
+    subrequests += robots.subrequests;
+    return robots.answer !== "disallowed";
+  };
+  const page = await fetchPage(source.url, { fetch, mayFollow, ...validators });
+  subrequests += page.subrequests;
 
   if (page.status === "not_modified") {
     return { status: "unchanged", etag: source.etag, lastModified: source.lastModified, subrequests };
@@ -151,6 +159,8 @@ function failureOf(page: Exclude<FetchPageResult, { status: "ok" | "not_modified
         reason: `http_${page.httpStatus}`,
         retryAfterSeconds: page.retryAfterSeconds,
       };
+    case "redirect_forbidden":
+      return FORBIDDEN;
     case "redirected":
       return failure(`redirected: ${page.location}`);
     case "blocked":

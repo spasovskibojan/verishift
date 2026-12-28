@@ -16,6 +16,8 @@ export interface FetchPageOptions {
   // Validators from the previous fetch. Leave both out to force a full download.
   etag?: string | null;
   lastModified?: string | null;
+  // Asked before a redirect is followed, so a site can forbid the new address too.
+  mayFollow?: (url: string) => Promise<boolean>;
   timeoutMs?: number;
   maxBytes?: number;
 }
@@ -24,6 +26,7 @@ type FetchOutcome =
   | { status: "ok"; url: string; html: string; etag: string | null; lastModified: string | null }
   | { status: "not_modified" }
   | { status: "redirected"; location: string }
+  | { status: "redirect_forbidden" }
   | { status: "too_many_redirects" }
   | { status: "blocked"; reason: GuardReason }
   | { status: "http_error"; httpStatus: number; retryAfterSeconds: number | null }
@@ -39,7 +42,7 @@ export async function fetchPage(
   options: FetchPageOptions,
 ): Promise<FetchPageResult> {
   // workerd throws "Illegal invocation" when fetch is called as a method of another object.
-  const { fetch, timeoutMs = DEFAULT_TIMEOUT_MS, maxBytes = DEFAULT_MAX_BYTES } = options;
+  const { fetch, mayFollow, timeoutMs = DEFAULT_TIMEOUT_MS, maxBytes = DEFAULT_MAX_BYTES } = options;
   const headers = requestHeaders(options);
   const signal = AbortSignal.timeout(timeoutMs);
   let subrequests = 0;
@@ -63,6 +66,7 @@ export async function fetchPage(
         return { status: "redirected", location: next.url.href };
       }
       if (subrequests > MAX_REDIRECTS) return { status: "too_many_redirects" };
+      if (mayFollow && !(await mayFollow(next.url.href))) return { status: "redirect_forbidden" };
       current = next.url;
     }
   };
