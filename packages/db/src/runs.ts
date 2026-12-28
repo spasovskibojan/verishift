@@ -19,7 +19,7 @@ export interface RunSummary {
 // the runs that the transaction has just closed.
 const alertAboutFailedRun = sql`
   INSERT INTO alerts (kind, dedupe_key, detail)
-  SELECT 'run_failed', 'run_failed:' || to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD'), id::text
+  SELECT 'run_failed', 'run_failed:' || to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD'), concat_ws(': ', id::text, error)
   FROM runs
   WHERE status = 'failed' AND finished_at = now()
   ORDER BY id

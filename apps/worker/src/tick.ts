@@ -67,10 +67,10 @@ async function saveResults(
   const isOutage = results.length >= MIN_PAGES_FOR_OUTAGE && results.every(hasNoAnswer);
 
   results.forEach((result, index) => {
-    const { id, lease, candidate, failCount } = claimed[index]!;
+    const { id, url, lease, candidate, failCount } = claimed[index]!;
     if (result.status === "rejected") {
       failed.push({ id, lease, reason: "crashed", ...ignoreFailure(failCount) });
-      errors.push(`Source ${id}: ${messageOf(result.reason)}`);
+      errors.push(`Source ${id} (${url}): ${messageOf(result.reason)}`);
       console.error(`Source ${id} crashed: ${messageOf(result.reason)}`);
       return;
     }

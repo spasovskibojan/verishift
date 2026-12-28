@@ -15,7 +15,7 @@ const store = vi.hoisted(() => ({
 vi.mock("@verishift/db", () => store);
 
 const db = {} as HttpDatabase;
-const claim = (ids: number[]) => store.claimDueSources.mockResolvedValue(ids.map((id) => ({ id, lease: `lease ${id}`, candidate: null, failCount: 1 }) as ClaimedSource));
+const claim = (ids: number[]) => store.claimDueSources.mockResolvedValue(ids.map((id) => ({ id, url: `https://site${id}.com/pricing`, lease: `lease ${id}`, candidate: null, failCount: 1 }) as ClaimedSource));
 
 const failed = (reason: string, kind: Failure["kind"] = "other", isFetched = false): CheckResult => ({
   status: "failed",
@@ -60,7 +60,7 @@ describe("runTick", () => {
       noise: 0,
       failed: 3,
       subrequests: 12,
-      error: "Source 6: Durable Object exceeded its CPU time limit",
+      error: "Source 6 (https://site6.com/pricing): Durable Object exceeded its CPU time limit",
     });
   });
 
@@ -126,7 +126,7 @@ describe("runTick", () => {
         return failed("timeout", "no_answer");
       });
       expect(savedFailures()).toMatchObject([1, 2, 3].map((id) => ({ id, failCount: 1, status: null, waitSeconds: 21_600 })));
-      const error = expect.stringMatching(/^No page answered.*\nSource 3: Durable Object reset$/s);
+      const error = expect.stringMatching(/^No page answered.*\nSource 3 \(https:\/\/site3\.com\/pricing\): Durable Object reset$/s);
       expect(store.finishRun).toHaveBeenCalledExactlyOnceWith(db, 5, "failed", expect.objectContaining({ error }));
     });
 
@@ -156,7 +156,7 @@ describe("runTick", () => {
     }
     expect(store.saveUnchanged.mock.calls[0]![1]).toMatchObject([{ id: 2 }]);
     expect(store.saveFailures.mock.calls[0]![1]).toMatchObject([{ id: 1, reason: "crashed", failCount: 1 }]);
-    expect(store.finishRun.mock.calls[0]![3]).toMatchObject({ error: "Source 1: No result after 60 s" });
+    expect(store.finishRun.mock.calls[0]![3]).toMatchObject({ error: "Source 1 (https://site1.com/pricing): No result after 60 s" });
   });
 
   it("closes the run when nothing is due", async () => {

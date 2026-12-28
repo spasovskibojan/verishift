@@ -354,7 +354,7 @@ describe.skipIf(!devUrl)("saving results on Neon dev", { timeout: 60_000 }, () =
       expect(await read(stuck!.id)).toMatchObject({ status: "failed", error: "Did not finish within 15 minutes" });
       expect(await read(id)).toMatchObject({ status: "succeeded", claimed: 8, confirmed: 2, noise: 3, failed: 1, subrequests: 30, finishedAt: expect.any(Date) });
     } finally {
-      await db.delete(alerts).where(eq(alerts.detail, String(stuck!.id)));
+      await db.delete(alerts).where(eq(alerts.detail, `${stuck!.id}: Did not finish within 15 minutes`));
       for (const runId of [stuck!.id, id]) await db.delete(runs).where(eq(runs.id, runId));
     }
   });
@@ -366,12 +366,12 @@ describe.skipIf(!devUrl)("saving results on Neon dev", { timeout: 60_000 }, () =
     const [stuck] = await db.insert(runs).values({ startedAt: new Date(Date.now() - 16 * 60_000) }).returning({ id: runs.id });
     const ids = [stuck!.id, await startRun(db), await startRun(db)];
     try {
-      expect(await db.select({ kind: alerts.kind, detail: alerts.detail }).from(alerts).where(today)).toEqual([{ kind: "run_failed", detail: String(stuck!.id) }]);
+      expect(await db.select({ kind: alerts.kind, detail: alerts.detail }).from(alerts).where(today)).toEqual([{ kind: "run_failed", detail: `${stuck!.id}: Did not finish within 15 minutes` }]);
       await db.delete(alerts).where(today);
       await finishRun(db, ids[1]!, "succeeded", summary);
       expect(await db.select().from(alerts).where(today)).toEqual([]);
-      for (const id of ids.slice(1)) await finishRun(db, id, "failed", summary);
-      expect(await db.select({ detail: alerts.detail }).from(alerts).where(today)).toEqual([{ detail: String(ids[1]) }]);
+      for (const id of ids.slice(1)) await finishRun(db, id, "failed", { ...summary, error: `Source ${id} crashed` });
+      expect(await db.select({ detail: alerts.detail }).from(alerts).where(today)).toEqual([{ detail: `${ids[1]}: Source ${ids[1]} crashed` }]);
     } finally {
       await db.delete(alerts).where(today);
       await db.delete(runs).where(inArray(runs.id, ids));

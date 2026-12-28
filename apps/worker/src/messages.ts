@@ -54,7 +54,7 @@ export function buildMessage(alert: PendingAlert, summary: ChangeSummary | null)
     case "source_unstable":
       return { text: `${name}: the page is different on every check\n\nThe next check is in 7 days.`, button };
     case "run_failed":
-      return { text: `Run ${detail} failed\n\nThe reason is in the table "runs". There is at most one such message a day.` };
+      return withQuote("A run failed", detail ?? "unknown", "The next run is in 30 minutes. There is at most one such message a day.", button);
     case "digest":
       return { text: shorten(detail ?? "", MAX_MESSAGE_LENGTH) };
   }

@@ -142,13 +142,15 @@ describe("buildMessage: failures and the digest", () => {
     expect(buildMessage(alert({ kind }), null)).toMatchObject({ text: expect.stringMatching(text), button: { url: "https://acme.com/pricing" } });
   });
 
-  it("names the failed run", () => {
-    const message = buildMessage(alert({ kind: "run_failed", detail: "141", source: null }), null);
-    expect(message.text).toMatch(/^Run 141 failed/);
+  it("names the failed run, the page and the reason", () => {
+    const detail = "141: Source 6 (https://acme.com/pricing): Durable Object exceeded its CPU time limit";
+    const message = buildMessage(alert({ kind: "run_failed", detail, source: null }), null);
+    expect(message.text).toMatch(/^A run failed\n/);
+    expect(quoteOf(message)).toBe(detail);
     expect(message.button).toBeUndefined();
   });
 
-  it.each(["source_dead", "digest"] as const)("%s fits in one message", (kind) => {
+  it.each(["source_dead", "run_failed", "digest"] as const)("%s fits in one message", (kind) => {
     expect(buildMessage(alert({ kind, detail: "x".repeat(5_000) }), null).text.length).toBeLessThanOrEqual(4_096);
   });
 
