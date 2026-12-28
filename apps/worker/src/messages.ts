@@ -99,9 +99,13 @@ function describeChange({ sections, reordered }: ChangeSummary): string {
   let room = MAX_CHANGED_LINES;
   let hidden = 0;
   for (const section of pricesFirst(sections)) {
-    const lines = changedLines(section);
-    const shown = lines.slice(0, room);
-    room -= shown.length;
+    const shown: string[] = [];
+    for (const lines of changedLines(section)) {
+      // An old line never stands without its new one.
+      if (lines.length > room) room = 0;
+      else shown.push(...lines);
+      room = Math.max(0, room - lines.length);
+    }
     hidden += section.removed.length + section.added.length - shown.length;
     if (shown.length > 0) parts.push([shorten(section.heading, MAX_LINE_LENGTH), ...shown].filter(Boolean).join("\n"));
   }
@@ -115,8 +119,8 @@ function pricesFirst(sections: ChangedSection[]): ChangedSection[] {
   return [...sections.filter(hasPriceChange), ...sections.filter((section) => !hasPriceChange(section))];
 }
 
-// Every old line stands next to the new one that is most like it. Prices come first, so they are never cut off.
-function changedLines(section: ChangedSection): string[] {
+// Every old line together with the new one that is most like it, prices first.
+function changedLines(section: ChangedSection): string[][] {
   const removed = pricedFirst(section.removed).slice(0, MAX_COMPARED_LINES);
   const added = pricedFirst(section.added).slice(0, MAX_COMPARED_LINES);
   const changes = removed.map((before): { before?: string; after?: string } => {
@@ -126,7 +130,7 @@ function changedLines(section: ChangedSection): string[] {
   changes.push(...added.map((after) => ({ after })));
 
   const isPriced = ({ before = "", after = "" }) => hasPrice(before) || hasPrice(after);
-  return [...changes.filter(isPriced), ...changes.filter((change) => !isPriced(change))].flatMap(({ before, after }) => [
+  return [...changes.filter(isPriced), ...changes.filter((change) => !isPriced(change))].map(({ before, after }) => [
     ...(before === undefined ? [] : [`- ${shownPart(before, after)}`]),
     ...(after === undefined ? [] : [`+ ${shownPart(after, before)}`]),
   ]);
@@ -138,7 +142,7 @@ function pricedFirst(lines: string[]): string[] {
 
 function shownPart(line: string, other?: string): string {
   const isLong = line.length > MAX_LINE_LENGTH;
-  return shorten(isLong && other !== undefined ? changedPart(line, other) : line, MAX_CHANGED_LINE_LENGTH);
+  return shorten(isLong && other !== undefined ? changedPart(line, other, MAX_CHANGED_LINE_LENGTH) : line, MAX_CHANGED_LINE_LENGTH);
 }
 
 function shorten(text: string, maxLength: number): string {

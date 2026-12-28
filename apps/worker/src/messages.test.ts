@@ -67,6 +67,22 @@ describe("buildMessage: changes", () => {
     expect(quote).toMatch(/- Up to 3 users\..*\$20 per month\.\n\+ Up to 5 users\..*\$99 per month\./);
   });
 
+  it("never shows an old price without the new one", () => {
+    const names = ["Alpha", "Bravo", "Charlie", "Delta", "Echo", "Foxtrot"];
+    const prices = (first: number) => names.map((name, index) => `${name} $${first + index}`);
+    const quote = quoteOf(messageOf(changed([block("Pro", "Zulu €5", ...prices(10))], [block("Pro", ...prices(20))])));
+    const shown = (sign: string) => names.filter((name) => quote.includes(`${sign} ${name} `));
+    expect(shown("-")).toEqual(shown("+"));
+    expect(shown("+")).toHaveLength(5);
+    expect(quote).toMatch(/… and 2 more lines$/);
+  });
+
+  it("shows a price at the end of a long line with many other changes", () => {
+    const line = (word: string, price: number) => `${`${word} and some words that stay the same in both. `.repeat(8)}Then $${price} per month.`;
+    const quote = quoteOf(messageOf(changed([block("Pro", line("Old", 29))], [block("Pro", line("New", 49))])));
+    expect(quote).toMatch(/^Pro\n- .*\$29 per month\.\n\+ .*\$49 per month\.$/);
+  });
+
   it("stays short when a whole page changes", () => {
     const page = (name: string) => Array.from({ length: 200 }, (_, i) => block(`${name} ${i} ${"x".repeat(500)}`, `$${i}`, "y".repeat(900)));
     const message = messageOf(changed(page("Old"), page("New")));

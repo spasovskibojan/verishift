@@ -16,6 +16,24 @@ describe("changedPart", () => {
     expect(changedPart(long, short)).toMatch(/^….*Client: 55 \+ 5Team.*…$/);
   });
 
+  it("keeps the changed price when there is no room for every difference", () => {
+    const line = (word: string, price: number) => `${`${word} `.repeat(700)}Then $${price} per month.`;
+    expect(changedPart(line("old", 20), line("new", 99), 100)).toMatch(/^….*\$20 per month\.$/);
+    expect(changedPart(line("new", 99), line("old", 20), 100)).toMatch(/^….*\$99 per month\.$/);
+  });
+
+  it("doesn't take a changed word next to an unchanged price for a changed price", () => {
+    const line = (word: string, price: number) => `${word} $5 per user. ${filler}${`${word} `.repeat(300)}${filler}Then $${price} per month.`;
+    const part = changedPart(line("old", 20), line("new", 99), 100);
+    expect(part).toContain("$20 per month.");
+    expect(part).not.toContain("$5");
+  });
+
+  it("finds a changed price in huge lines, also when its number stands somewhere else too", () => {
+    const line = (word: string, price: number) => `Up to 99 seats and 20 guests. ${`${word} `.repeat(700)}Then $${price} per month.`;
+    expect(changedPart(line("old", 20), line("new", 99), 100)).toMatch(/^….{0,60}\$20 per month\.$/);
+  });
+
   it("leaves a line alone when most of it is new", () => {
     expect(changedPart("API and CLI access", "Priority support for teams")).toBe("API and CLI access");
   });
