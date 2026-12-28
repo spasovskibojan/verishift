@@ -243,9 +243,13 @@ describe.skipIf(!devUrl)("alerts on Neon dev", { timeout: 60_000 }, () => {
       const [one, two] = [await addKnownSource(), await addKnownSource()];
       for (const id of [one, two]) await confirmChange(id, "$20", "$25");
       const reserved = [...(await reserveOwn(one)), ...(await alertsOf(two))];
+      const detailsOf = (isImportant: boolean) => ({
+        sections: isImportant ? [{ heading: "Pro", removed: ["$20"], added: ["$25"] }] : [],
+        reordered: [],
+      });
       const judgment = async (sourceId: number, isImportant: boolean) => {
         const [alert] = await alertsOf(sourceId);
-        return { alertId: alert!.id, changeId: alert!.changeId!, isImportant };
+        return { alertId: alert!.id, changeId: alert!.changeId!, isImportant, details: detailsOf(isImportant) };
       };
       expect(reserved).toHaveLength(2);
       await saveJudgments(db, []);
@@ -253,8 +257,8 @@ describe.skipIf(!devUrl)("alerts on Neon dev", { timeout: 60_000 }, () => {
 
       expect((await alertsOf(one))[0]!.status).toBe("pending");
       expect((await alertsOf(two))[0]!.status).toBe("skipped");
-      const saved = await db.select({ isImportant: changes.isImportant }).from(changes).where(inArray(changes.sourceId, [one, two])).orderBy(changes.id);
-      expect(saved).toEqual([{ isImportant: true }, { isImportant: false }]);
+      const saved = await db.select({ isImportant: changes.isImportant, details: changes.details }).from(changes).where(inArray(changes.sourceId, [one, two])).orderBy(changes.id);
+      expect(saved).toEqual([true, false].map((isImportant) => ({ isImportant, details: detailsOf(isImportant) })));
 
       // A late judgment of another run doesn't undo a sent message.
       await markAlertSent(db, (await alertsOf(one))[0]!.id);

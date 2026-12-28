@@ -59,7 +59,8 @@ function judge(alert: PendingAlert): JudgedAlert {
 
 function judgmentOf({ alert, summary }: JudgedAlert): Judgment[] {
   if (!alert.change || !summary) return [];
-  return [{ alertId: alert.id, changeId: alert.change.id, isImportant: summary.isImportant }];
+  const { isImportant, sections, reordered } = summary;
+  return [{ alertId: alert.id, changeId: alert.change.id, isImportant, details: { sections, reordered } }];
 }
 
 async function send(telegram: TelegramConfig, alert: PendingAlert, summary: ChangeSummary | null): Promise<SendResult> {

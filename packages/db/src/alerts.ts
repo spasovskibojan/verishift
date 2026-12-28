@@ -2,7 +2,7 @@ import type { Block } from "@verishift/core";
 import { sql } from "drizzle-orm";
 import type { HttpDatabase } from "./database.ts";
 import type { Database } from "./lease.ts";
-import type { alertKind } from "./schema.ts";
+import type { alertKind, ChangeDetails } from "./schema.ts";
 
 // Each alert can need 4 requests, and Cloudflare allows 50 in one run.
 export const ALERT_LIMIT = 7;
@@ -68,17 +68,19 @@ export interface Judgment {
   alertId: number;
   changeId: number;
   isImportant: boolean;
+  details: ChangeDetails;
 }
 
-// Remembers which changes matter. The alerts of the others are finished here, without a message.
+// Remembers which changes matter and what the website shows of them. The alerts of the others are finished here, without a message.
 export async function saveJudgments(db: HttpDatabase, judgments: Judgment[]): Promise<void> {
   if (judgments.length === 0) return;
   await db.execute(sql`
     WITH judged AS (
       SELECT * FROM jsonb_to_recordset(${JSON.stringify(judgments)}::jsonb)
-        AS judgment("alertId" bigint, "changeId" bigint, "isImportant" boolean)
+        AS judgment("alertId" bigint, "changeId" bigint, "isImportant" boolean, details jsonb)
     ), updated AS (
-      UPDATE changes SET is_important = judged."isImportant" FROM judged WHERE changes.id = judged."changeId"
+      UPDATE changes SET is_important = judged."isImportant", details = judged.details
+      FROM judged WHERE changes.id = judged."changeId"
     )
     UPDATE alerts SET status = 'skipped'
     FROM judged

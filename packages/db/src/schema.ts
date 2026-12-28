@@ -1,4 +1,4 @@
-import type { Block } from "@verishift/core";
+import type { Block, ChangeSummary } from "@verishift/core";
 import { sql } from "drizzle-orm";
 import {
   type AnyPgColumn,
@@ -39,6 +39,9 @@ export const alertKind = pgEnum("alert_kind", [
 ]);
 export const alertStatus = pgEnum("alert_status", ["pending", "sent", "skipped"]);
 export const runStatus = pgEnum("run_status", ["running", "succeeded", "failed"]);
+
+// What the website shows of a change: the old and the new lines, without the rest of the page.
+export type ChangeDetails = Pick<ChangeSummary, "sections" | "reordered">;
 
 export const companies = pgTable("companies", {
   id: id(),
@@ -94,26 +97,37 @@ export const snapshots = pgTable(
   (table) => [unique().on(table.sourceId, table.canonVersion, table.contentHash)],
 );
 
-export const changes = pgTable("changes", {
-  id: id(),
-  sourceId: fk("source_id")
-    .notNull()
-    .references(() => sources.id, { onDelete: "restrict" }),
-  prevSnapshotId: fk("prev_snapshot_id")
-    .notNull()
-    .references(() => snapshots.id, { onDelete: "restrict" }),
-  newSnapshotId: fk("new_snapshot_id")
-    .notNull()
-    .references(() => snapshots.id, { onDelete: "restrict" }),
-  state: changeState("state").notNull().default("candidate"),
-  recheckAt: tz("recheck_at"),
-  changedBlocks: jsonb("changed_blocks").$type<string[]>().notNull(),
-  // Null until the alert is processed, or when the two texts could not be compared. Unimportant changes stay out of the alerts and off the website.
-  isImportant: boolean("is_important"),
-  // When an imported old change happened. Null for a change that we saw ourselves.
-  occurredAt: tz("occurred_at"),
-  createdAt: tz("created_at").notNull().defaultNow(),
-});
+export const changes = pgTable(
+  "changes",
+  {
+    id: id(),
+    sourceId: fk("source_id")
+      .notNull()
+      .references(() => sources.id, { onDelete: "restrict" }),
+    prevSnapshotId: fk("prev_snapshot_id")
+      .notNull()
+      .references(() => snapshots.id, { onDelete: "restrict" }),
+    newSnapshotId: fk("new_snapshot_id")
+      .notNull()
+      .references(() => snapshots.id, { onDelete: "restrict" }),
+    state: changeState("state").notNull().default("candidate"),
+    recheckAt: tz("recheck_at"),
+    changedBlocks: jsonb("changed_blocks").$type<string[]>().notNull(),
+    // Null until the alert is processed, and when the two texts could not be compared.
+    details: jsonb("details").$type<ChangeDetails>(),
+    // Null until the alert is processed, or when the two texts could not be compared. Unimportant changes stay out of the alerts and off the website.
+    isImportant: boolean("is_important"),
+    // When an imported old change happened. Null for a change that we saw ourselves.
+    occurredAt: tz("occurred_at"),
+    // When the second check saw the change too.
+    confirmedAt: tz("confirmed_at"),
+    // The last time the old version was on the page, so the change happened after it.
+    previousSeenAt: tz("previous_seen_at"),
+    createdAt: tz("created_at").notNull().defaultNow(),
+  },
+  // Null dates never collide, so this only keeps an import from saving an old change twice.
+  (table) => [unique().on(table.sourceId, table.occurredAt)],
+);
 
 // Messages to send. A row is written in the same transaction as its event, so no event is left without one.
 export const alerts = pgTable(

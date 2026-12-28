@@ -22,6 +22,20 @@
       "when": 1798374269622,
       "tag": "0002_add_alerts",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1798487554348,
+      "tag": "0003_change_details",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1798487556051,
+      "tag": "0004_add_roles",
+      "breakpoints": true
     }
   ]
 }

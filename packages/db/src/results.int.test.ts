@@ -160,6 +160,34 @@ describe.skipIf(!devUrl)("saving results on Neon dev", { timeout: 60_000 }, () =
     expect(await readVersions(id)).toHaveLength(2);
   });
 
+  it("dates a change only when it is confirmed: when it was seen twice, and when the old version was last there", async () => {
+    const id = await addSource();
+    await saveBaseline(id, "a");
+    const lastSeenAt = new Date("2026-12-24T10:00:00Z");
+    await db.update(snapshots).set({ lastSeenAt }).where(eq(snapshots.sourceId, id));
+    await save(id, "b");
+    const readDates = () =>
+      db.select({ state: changes.state, confirmedAt: changes.confirmedAt, previousSeenAt: changes.previousSeenAt }).from(changes).where(eq(changes.sourceId, id)).orderBy(changes.id);
+    expect(await readDates()).toEqual([{ state: "candidate", confirmedAt: null, previousSeenAt: null }]);
+
+    await save(id, "c", { candidateStreak: 2 });
+    await save(id, "c", { outcome: "confirmed", candidateStreak: 0 });
+    const [noise, confirmed] = await readDates();
+    expect(noise).toEqual({ state: "ab_flip", confirmedAt: null, previousSeenAt: null });
+    expect(confirmed).toEqual({ state: "confirmed", confirmedAt: expect.any(Date), previousSeenAt: lastSeenAt });
+    expect(Math.abs(Date.now() - confirmed!.confirmedAt!.getTime())).toBeLessThan(5 * 60_000);
+  });
+
+  it("saves an imported change only once, but any number of live ones", async () => {
+    const id = await addSource();
+    await saveBaseline(id, "a");
+    const [snapshot] = await db.select({ id: snapshots.id }).from(snapshots).where(eq(snapshots.sourceId, id));
+    const change = { sourceId: id, prevSnapshotId: snapshot!.id, newSnapshotId: snapshot!.id, changedBlocks: [], state: "historical" as const };
+    const imported = { ...change, occurredAt: new Date("2026-05-01T00:00:00Z") };
+    for (const _ of [1, 2]) await db.insert(changes).values([change, imported]).onConflictDoNothing();
+    expect(await readChanges(id)).toHaveLength(3);
+  });
+
   it("closes a candidate as noise when the page shows its baseline again", async () => {
     const [id, other] = [await addSource(), await addSource()];
     for (const source of [id, other]) {

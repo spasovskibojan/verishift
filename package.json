@@ -12,6 +12,7 @@
     "db:generate": "pnpm --filter @verishift/db db:generate",
     "db:migrate": "pnpm --filter @verishift/db db:migrate",
     "db:migrate:prod": "pnpm --filter @verishift/db db:migrate:prod",
-    "db:seed": "pnpm --filter @verishift/db db:seed"
+    "db:seed": "pnpm --filter @verishift/db db:seed",
+    "db:login": "pnpm --filter @verishift/db db:login"
   }
 }

@@ -62,9 +62,13 @@ export async function saveVersion(db: HttpDatabase, version: NewVersion): Promis
     `),
     db.execute(sql`
       WITH closed AS (
-        UPDATE changes SET state = ${outcome === "confirmed" ? "confirmed" : "ab_flip"}::change_state
-        FROM sources
-        WHERE ${isLeased} AND changes.source_id = sources.id AND changes.state = 'candidate'
+        UPDATE changes
+        SET state = ${outcome === "confirmed" ? "confirmed" : "ab_flip"}::change_state,
+          confirmed_at = CASE WHEN ${outcome === "confirmed"}::boolean THEN now() END,
+          -- Copied, because the old version gets a new date when it comes back one day.
+          previous_seen_at = CASE WHEN ${outcome === "confirmed"}::boolean THEN old.last_seen_at END
+        FROM sources, snapshots old
+        WHERE ${isLeased} AND changes.source_id = sources.id AND changes.state = 'candidate' AND old.id = changes.prev_snapshot_id
         RETURNING changes.id, changes.source_id, changes.state
       )
       INSERT INTO alerts (kind, dedupe_key, source_id, change_id)
