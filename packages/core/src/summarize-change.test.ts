@@ -41,6 +41,10 @@ describe("summarizeChange: important changes", () => {
     ["a feature that is no longer available", farFromPlans(block("Usage", "MCP", "Available")), farFromPlans(block("Usage", "MCP", "Not available"))],
     ["a new row in a table of plans", [pro, team, ...between, block("Security", "Pro", "Team", "SAML")], [pro, team, ...between, block("Security", "Pro", "Team", "SAML", "SCIM")]],
     ["a limit in words", farFromPlans(block("Limits", "Unlimited projects")), farFromPlans(block("Limits", "Projects"))],
+    ["swapped values under two questions about prices",
+      farFromPlans(block("Questions", "What do I get for $20?", "10k+", "What do I get for $40?", "50k+")),
+      farFromPlans(block("Questions", "What do I get for $20?", "50k+", "What do I get for $40?", "10k+"))],
+    ["a feature with new capital letters that moved to another plan", [pro, block("Storage", "10 GB"), team], [pro, team, block("STORAGE", "10 GB")]],
     ["another period", [block("Pro", "$20 / month")], [block("Pro", "$20 / year")]],
     ["a price for each month of a longer period", [block("Pro", "$20 per month")], [block("Pro", "$20 per 3 months")]],
     ["a rounded limit", [block("Pro", "$20", "10k+ messages per month")], [block("Pro", "$20", "5k+ messages per month")]],
@@ -124,6 +128,17 @@ describe("summarizeChange: what changed", () => {
   it("finds a plan again when its name has other capital letters", () => {
     const { sections } = summarizeChange([pro, team], [{ ...pro, heading: "PRO", text: "$25\nSSO\nAPI" }, team]);
     expect(sections).toEqual([{ heading: "PRO", removed: ["$20"], added: ["$25"] }]);
+  });
+
+  it("finds only the new feature when a plan name has other capital letters", () => {
+    const features = ["SSO", "API", "SCIM"].map((name) => block(name, ""));
+    const { sections } = summarizeChange([block("Pro", "$20"), ...features], [block("PRO", "$20"), block("MCP", ""), ...features]);
+    expect(sections).toEqual([{ heading: "PRO", removed: [], added: ["MCP"] }]);
+  });
+
+  it("does not name a value after the row before a price with its own name", () => {
+    const table = (seats: string) => [block("Compare", "Projects", "3", "Extra seats at $5", seats, "✓")];
+    expect(summarizeChange(table("10"), table("20")).sections).toEqual([{ heading: "Compare", removed: ["10"], added: ["20"] }]);
   });
 
   it("lists every line of a new plan, after the plans before it", () => {

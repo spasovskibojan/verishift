@@ -167,7 +167,7 @@ export async function replaceBaseline(db: HttpDatabase, baseline: RecleanedBasel
         ${canonVersion}::integer, ${contentHash}, ${JSON.stringify(blocks)}::jsonb, ${JSON.stringify(blockHashes)}::jsonb
       FROM snapshots WHERE id = ${oldBaselineId}
       ON CONFLICT (source_id, canon_version, content_hash)
-        DO UPDATE SET raw_key = coalesce(snapshots.raw_key, excluded.raw_key)
+        DO UPDATE SET last_seen_at = greatest(snapshots.last_seen_at, excluded.last_seen_at), raw_key = coalesce(snapshots.raw_key, excluded.raw_key)
     `),
     db
       .update(sources)

@@ -75,7 +75,7 @@ function compareSections(before: Section[], after: Section[]): { pairs: Pair[]; 
     }
   };
 
-  pairBy(({ isHeadingOnly, heading, lines }) => JSON.stringify([isHeadingOnly, heading, lines.map(({ key }) => key).sort()]));
+  pairBy(({ isHeadingOnly, heading, lines }) => JSON.stringify([isHeadingOnly, spellingKey(heading), lines.map(({ key }) => key).sort()]));
   pairBy(({ isHeadingOnly, heading }) => JSON.stringify([isHeadingOnly, spellingKey(heading)]));
   // The same text under another heading is a renamed plan. A single feature has moved to another plan instead.
   pairBy((section) => (section.isHeadingOnly ? keyOf(section) : JSON.stringify(section.lines.map(({ key }) => key))));
@@ -98,7 +98,7 @@ function movedSections(before: Section[], after: Section[]): Section[] {
 }
 
 function keyOf({ isHeadingOnly, heading, lines }: Section): string {
-  return JSON.stringify([isHeadingOnly, heading, lines.map(({ key }) => key)]);
+  return JSON.stringify([isHeadingOnly, spellingKey(heading), lines.map(({ key }) => key)]);
 }
 
 function compareLines({ before, after }: Pair): { removed: Line[]; added: Line[]; isReordered: boolean } {

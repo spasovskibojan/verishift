@@ -323,6 +323,20 @@ describe.skipIf(!devUrl)("saving results on Neon dev", { timeout: 60_000 }, () =
     for (const hash of ["b", "c", "d"]) expect(await save(id, hash)).not.toContain("raw/a");
   });
 
+  it("keeps the last date of a baseline when an import already saved the same version", async () => {
+    const id = await addSource();
+    await saveBaseline(id, "a");
+    const [old] = await db.select().from(snapshots).where(eq(snapshots.sourceId, id));
+    const archived = new Date("2026-06-01T00:00:00Z");
+    const { sourceId, blocks, blockHashes } = version(id, "a2");
+    const recleaned = { sourceId, canonVersion: 2, contentHash: "a2", blocks, blockHashes };
+    await db.insert(snapshots).values({ ...recleaned, origin: "commoncrawl", httpStatus: 200, fetchedAt: archived, lastSeenAt: archived });
+    await replaceBaseline(db, { ...recleaned, oldBaselineId: old!.id });
+
+    const [saved] = await db.select().from(snapshots).where(eq(snapshots.contentHash, "a2"));
+    expect(saved).toMatchObject({ fetchedAt: archived, lastSeenAt: old!.lastSeenAt, rawKey: "raw/a" });
+  });
+
   it("swaps a baseline back when the old cleaner is deployed again", async () => {
     const id = await addSource();
     await saveBaseline(id, "a");

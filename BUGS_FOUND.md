@@ -2,6 +2,18 @@
 
 Every fixed bug has a test, so it can't come back unnoticed.
 
+## An import without its files deleted the history (29 Dec 2026, review)
+- **Symptom:** none yet. Without the archive folder, the import would have removed every old change of a company, with the verdicts of a person, and called it a success.
+- **Cause:** "no copies" was read as "no changes any more", and a rerun removes changes that are gone.
+- **Fix:** the import stops when a company has no usable copy (`packages/db/scripts/import-history.ts`).
+- **Test:** by hand, with the folder of one company moved away.
+
+## A change could disappear behind capital letters (29 Dec 2026, review)
+- **Symptom:** a feature that moved to another plan was not reported when its heading got capital letters at the same time. Two swapped limits under questions about prices were not reported either.
+- **Cause:** the first fix for spelling was used in one of three places that compare headings, and a value lost the name of its price line everywhere, not only in plans.
+- **Fix:** all three places use the same key, and the rule for price lines counts only in plans and tables (`packages/core/src/summarize-change.ts`, `page-sections.ts`).
+- **Tests:** `a feature with new capital letters that moved to another plan`, `swapped values under two questions about prices`.
+
 ## Another spelling counted as a change (29 Dec 2026, old copies)
 - **Symptom:** "$99per month" and "$99/mo", or a plan name in capital letters, were listed as a removed and an added line. A limit could get the price before it as its name, so it "changed" together with the price.
 - **Cause:** lines were compared letter by letter, and every longer line could name the values after it.

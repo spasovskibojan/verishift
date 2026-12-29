@@ -13,6 +13,8 @@ import { parseSources, type SeedSource } from "../src/seed/sources.ts";
 import { databaseUrl } from "./env-file.ts";
 
 const ROOT = new URL("../../../", import.meta.url);
+// Throws on any other encoding, because a broken currency sign would look like a price that is gone.
+const UTF8 = new TextDecoder("utf-8", { fatal: true });
 const COPY_NAME = /^(\d{4})(\d\d)(\d\d)(\d\d)(\d\d)(\d\d)\.html\.gz$/;
 
 const { values: options, positionals: slugs } = parseArgs({
@@ -38,6 +40,8 @@ async function importHistory({ company, normalizedUrl }: SeedSource) {
 
   const copies = readCopies(company.slug);
   const versions = await toVersions(copies);
+  // Saving nothing would delete the history that is already there, for example when the archive folder is missing.
+  if (versions.length === 0) throw new Error(`No usable copy of ${company.slug} in data/archive`);
   const changes = toChanges(versions);
   const saved = await saveHistory(db, source.id, { versions, changes });
   return {
@@ -61,6 +65,6 @@ function readCopies(slug: string): PageCopy[] {
       if (!time) return [];
       const [, year, month, day, hour, minute, second] = time;
       const takenAt = new Date(`${year}-${month}-${day}T${hour}:${minute}:${second}Z`);
-      return [{ takenAt, html: gunzipSync(readFileSync(new URL(name, folder))).toString() }];
+      return [{ takenAt, html: UTF8.decode(gunzipSync(readFileSync(new URL(name, folder)))) }];
     });
 }

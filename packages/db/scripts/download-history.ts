@@ -1,6 +1,6 @@
 // Downloads old copies of our pages from Common Crawl into data/archive. A rerun continues where the last one stopped.
 // Run: node scripts/download-history.ts CC-MAIN-2026-04 CC-MAIN-2026-08
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { type ArchivedCopy, type FilePart, findIndexBlocks, indexKeyOf, pageOfRecord, usableCopies } from "../src/history/common-crawl.ts";
 import { parseSources, type SeedSource } from "../src/seed/sources.ts";
@@ -50,8 +50,10 @@ async function findBlocks(crawl: string): Promise<Record<string, FilePart[]>> {
 async function downloadCopies(crawl: string, source: SeedSource, blocks: Record<string, FilePart[]>): Promise<void> {
   const { slug } = source.company;
   const copies = await cached(`${crawl}.${slug}.json`, async () => {
+    const ownBlocks = blocks[slug];
+    if (!ownBlocks) throw new Error(`New company: delete data/archive-index/${crawl}.blocks.json first`);
     const found: ArchivedCopy[] = [];
-    for (const block of blocks[slug] ?? []) {
+    for (const block of ownBlocks) {
       const text = gunzipSync(await download(`/cc-index/collections/${crawl}/indexes/${block.file}`, block)).toString();
       found.push(...usableCopies(text, indexKeyOf(source), LIVE_SINCE));
     }
@@ -64,7 +66,7 @@ async function downloadCopies(crawl: string, source: SeedSource, blocks: Record<
     if (existsSync(fileOf(copy))) continue;
     const twin = copies.find((other) => other.digest === copy.digest && existsSync(fileOf(other)));
     const page = twin ? readFileSync(fileOf(twin)) : gzipSync(pageOfRecord(gunzipSync(await download(`/${copy.file}`, copy))));
-    writeFileSync(fileOf(copy), page);
+    writeWhole(fileOf(copy), page);
   }
   console.log(`${crawl} ${slug}: ${copies.map(({ timestamp }) => timestamp.slice(0, 8)).join(" ") || "no copy"}`);
 }
@@ -90,8 +92,15 @@ async function cached<Value>(name: string, load: () => Promise<Value>): Promise<
   const file = new URL(name, INDEX);
   if (existsSync(file)) return JSON.parse(readFileSync(file, "utf8")) as Value;
   const value = await load();
-  writeFileSync(file, JSON.stringify(value));
+  writeWhole(file, JSON.stringify(value));
   return value;
+}
+
+// A file that was cut off by a crash would count as finished in every rerun.
+function writeWhole(file: URL, content: Buffer | string): void {
+  const unfinished = new URL(`${file.href}.tmp`);
+  writeFileSync(unfinished, content);
+  renameSync(unfinished, file);
 }
 
 // One failed answer must not stop the others.
