@@ -91,6 +91,15 @@ describe("extractClaims", () => {
     ]);
   });
 
+  it("names the line that has the number when a price goes on in the next line", () => {
+    const old = plan("$8 plus tax", "per user/month, $96 billed yearly");
+    const [claim] = extractClaims(old, plan("$8 plus tax", "per user/month, $96 billed yearly", "$10 plus tax", "per user/month, billed monthly"));
+    expect(claim).toMatchObject({ kind: "billing_switch", before: { value: 8, line: "$8 plus tax" }, after: { value: 10, line: "$10 plus tax" } });
+
+    const [joined] = extractClaims(old, plan("$8 plus tax", "per user/month, $96 billed yearly $10 plus tax per user/month, billed monthly"));
+    expect(joined?.after).toMatchObject({ value: 10, line: expect.stringContaining("$10") });
+  });
+
   it("finds a plan in a line before its price, and prices for a year", () => {
     const page = (price: string) => [block("Compare plans", "Starter", "$9/mo", "Business", price)];
     expect(extractClaims(page("$200 / year"), page("$250 / year")).map(shown)).toEqual(["price: Business 200 USD/year → 250 USD/year"]);

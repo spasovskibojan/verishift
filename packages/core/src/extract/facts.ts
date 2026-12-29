@@ -121,11 +121,11 @@ function readSection(owner: string | null, lines: string[], isPlan: (line: strin
       continue;
     }
 
-    let text = line;
-    while (isContinuation(lines[index + 1], billed)) text += ` ${lines[++index]}`;
-    const prices = readPrices(text, billed, isOfferNext);
+    const parts = [line];
+    while (isContinuation(lines[index + 1], billed)) parts.push(lines[++index]!);
+    const prices = readPrices(parts, billed, isOfferNext);
     isOfferNext = prices.isOfferNext;
-    facts.push(...prices.facts.map((fact) => ({ ...fact, plan, line })));
+    facts.push(...prices.facts.map((fact) => ({ ...fact, plan })));
     if (/^\W*billed/i.test(line)) billed = billingOf(line);
     // "$18 per month" and then "$216 billed yearly".
     const latest = facts.at(-1);
@@ -139,9 +139,11 @@ function isContinuation(line: string | undefined, billed: Billing | null): line 
   return CONTINUES_PRICE.test(line) || (billed === null && findAmounts(line).length === 0 && BILLING_AFTER_PRICE.test(line));
 }
 
-type PriceFact = Omit<Fact, "plan" | "line">;
+type PriceFact = Omit<Fact, "plan">;
 
-function readPrices(text: string, billed: Billing | null, isOffer: boolean): { facts: PriceFact[]; isOfferNext: boolean; isYearlyTotal: boolean } {
+// Reads the lines of one price as one text.
+function readPrices(parts: string[], billed: Billing | null, isOffer: boolean): { facts: PriceFact[]; isOfferNext: boolean; isYearlyTotal: boolean } {
+  const text = parts.join(" ");
   const facts: PriceFact[] = [];
   let isOfferNext = false;
   let isYearlyTotal = false;
@@ -152,7 +154,7 @@ function readPrices(text: string, billed: Billing | null, isOffer: boolean): { f
     const rest = text.slice(end, amounts[index + 1]?.start);
     if (!isClear(index) || NOT_THE_PLAN_BEFORE.test(label) || NOT_THE_PLAN_AFTER.test(rest)) continue;
 
-    const fact = { value, unit: currency, billed: billingOf(rest) ?? billed, isPerSeat: PER_SEAT.test(rest) };
+    const fact = { value, unit: currency, billed: billingOf(rest) ?? billed, isPerSeat: PER_SEAT.test(rest), line: partAt(parts, start) };
     if (FIRST_MONTH.test(rest) && DISCOUNT.test(rest)) {
       // "$22 First month 50% off" is the usual price, and the next one is the offer.
       facts.push({ ...fact, kind: "price", per: "month" });
@@ -166,6 +168,11 @@ function readPrices(text: string, billed: Billing | null, isOffer: boolean): { f
     } else facts.push({ ...fact, kind: "price", per: PER_YEAR.test(rest) ? "year" : null });
   }
   return { facts, isOfferNext, isYearlyTotal };
+}
+
+function partAt(parts: string[], position: number): string {
+  let end = -1;
+  return parts.find((part) => (end += part.length + 1) > position)!;
 }
 
 // "$19 $14" is an old price that is crossed out and the new one. "$14 $19" can mean anything, and so can three prices.
