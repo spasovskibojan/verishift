@@ -1,6 +1,7 @@
 name = "app"
 compatibility_date = "2026-12-15"
 # The public website, https://app.verishift.workers.dev. Files only, so a visitor runs no code.
+# Cloudflare deploys to the Worker the repo is connected to and ignores the name above. Connect only app.
 workers_dev = true
 preview_urls = false
 

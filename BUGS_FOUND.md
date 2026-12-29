@@ -2,6 +2,11 @@
 
 Every fixed bug has a test, so it can't come back unnoticed.
 
+## The website build replaced the engine (29 Dec 2026, own setup)
+- **Symptom:** after a push, the live engine had no code, no schedule handler and no secrets. No scheduled run was missed, because it was noticed and restored within three minutes.
+- **Cause:** the repo was connected to the wrong Worker in the Cloudflare dashboard. Cloudflare deploys to the connected Worker, whatever the name in the config says.
+- **Fix:** rollback to the last good version, a new deploy with all secrets, and the repo connected to the website only. A setup mistake, so there is no test; the config carries a warning (`apps/web/wrangler.toml`).
+
 ## A new build of the website showed old data (29 Dec 2026, review)
 - **Symptom:** a second build on the same machine printed the data of the first one and asked the database nothing.
 - **Cause:** Next.js keeps the answers of `fetch` in `.next/cache/fetch-cache`, also between builds, and the Neon driver uses `fetch`. `cache: "no-store"` is no way out, because a static export then fails.
