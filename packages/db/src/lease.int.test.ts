@@ -56,10 +56,12 @@ describe.skipIf(!devUrl)("claimDueSources on Neon dev", { timeout: 60_000 }, () 
   });
 
   // Reserves all other sources, so only those of this test can be claimed. Everything is rolled back at the end.
+  // The lock keeps the test files that run at the same time from adding a source in between.
   const alone = async <T>(run: (tx: Database) => Promise<T>): Promise<T> => {
     const client = await pool.connect();
     try {
       await client.query("BEGIN");
+      await client.query("LOCK TABLE sources IN EXCLUSIVE MODE");
       await client.query("UPDATE sources SET lease_until = now() + interval '1 hour' WHERE position($1 in url) = 0", [company.name]);
       return await run(drizzle(client));
     } finally {
