@@ -13,7 +13,7 @@ const alert = (fields: Partial<PendingAlert> = {}): PendingAlert => ({
   change: null,
   ...fields,
 });
-const changed = (before: Block[], after: Block[]) => alert({ change: { id: 6, before, after } });
+const changed = (before: Block[], after: Block[]) => alert({ change: { id: 6, isJudged: false, before, after } });
 const messageOf = (pending: PendingAlert) => buildMessage(pending, summaryOf(pending));
 const quoteOf = ({ text, quote }: ReturnType<typeof buildMessage>) => text.slice(quote!.offset, quote!.offset + quote!.length);
 

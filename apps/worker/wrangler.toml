@@ -17,7 +17,7 @@ enabled = false
 
 # A deploy without one of them fails.
 [secrets]
-required = ["DATABASE_URL", "TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID", "HEALTHCHECK_URL"]
+required = ["DATABASE_URL", "TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID", "HEALTHCHECK_URL", "DEPLOY_HOOK_URL"]
 
 # HTML of the source pages. `wrangler dev` keeps its own local copy.
 [[kv_namespaces]]

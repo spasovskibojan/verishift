@@ -155,7 +155,7 @@ describe.skipIf(!devUrl)("alerts on Neon dev", { timeout: 60_000 }, () => {
         detail: null,
         createdAt: expect.any(Date),
         source: { company: company.name, url: urls.get(id), isCanary: true },
-        change: { id: expect.any(Number), before: [{ heading: "Pro", text: "$20" }], after: [{ heading: "Pro", text: "$25" }] },
+        change: { id: expect.any(Number), isJudged: false, before: [{ heading: "Pro", text: "$20" }], after: [{ heading: "Pro", text: "$25" }] },
       });
       expect(Math.abs(alert!.createdAt.getTime() - Date.now())).toBeLessThan(60_000);
     });
@@ -178,6 +178,15 @@ describe.skipIf(!devUrl)("alerts on Neon dev", { timeout: 60_000 }, () => {
       const [row] = await db.select({ seconds: sql<number>`extract(epoch FROM next_attempt_at - now())::int` }).from(alerts).where(eq(alerts.sourceId, id));
       expect(row!.seconds).toBeGreaterThan(270);
       expect(row!.seconds).toBeLessThanOrEqual(300);
+    });
+
+    it("and known as judged when they have to be sent again", async () => {
+      const id = await addKnownSource();
+      await confirmChange(id, "$20", "$25");
+      const [first] = await reserveOwn(id);
+      await saveJudgments(db, [{ alertId: first!.id, changeId: first!.change!.id, isImportant: true, details: { sections: [], reordered: [] } }]);
+      await db.update(alerts).set({ nextAttemptAt: sql`now()` }).where(eq(alerts.sourceId, id));
+      expect(await reserveOwn(id)).toMatchObject([{ id: first!.id, change: { isJudged: true } }]);
     });
 
     it("or reported as stuck after two attempts or two hours", async () => {

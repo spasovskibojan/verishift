@@ -34,7 +34,7 @@ const alert = (id: number, before = "$20", after = "$25"): PendingAlert => ({
   detail: null,
   createdAt: new Date(),
   source: { company: `Company ${id}`, url: "https://acme.com/", isCanary: false },
-  change: { id: id * 10, before: price(before), after: price(after) },
+  change: { id: id * 10, isJudged: false, before: price(before), after: price(after) },
 });
 const priceChange = { sections: [{ heading: "Pro", removed: ["$20"], added: ["$25"] }], reordered: [] };
 const ok = () => new Response("{}");
@@ -43,7 +43,7 @@ const status = (code: number) => new Response("{}", { status: code });
 const run = async (isRunGood = true) => {
   const done = report(db, config, isRunGood);
   await vi.runAllTimersAsync();
-  await done;
+  return done;
 };
 const sentIds = () => store.markAlertSent.mock.calls.map(([, id]) => id);
 const errors = vi.fn();
@@ -90,7 +90,7 @@ describe("report: sending", () => {
   });
 
   it("sends a change that can't be compared, without details", async () => {
-    const broken = { ...alert(1), change: { id: 10, before: null as unknown as Block[], after: [] } };
+    const broken = { ...alert(1), change: { id: 10, isJudged: false, before: null as unknown as Block[], after: [] } };
     store.reserveAlerts.mockResolvedValue([broken, alert(2)]);
     await run();
     expect(sentIds()).toEqual([1, 2]);
@@ -187,6 +187,34 @@ describe("report: the digest", () => {
     await run();
     expect(sentIds()).toEqual([1]);
     expect(ping).not.toHaveBeenCalled();
+  });
+});
+
+describe("report: the website", () => {
+  const isOutdatedAfter = async (...alerts: PendingAlert[]) => {
+    store.reserveAlerts.mockResolvedValue(alerts);
+    return run();
+  };
+  const judged = { ...alert(1), change: { ...alert(1).change!, isJudged: true } };
+  const testPage = { ...alert(1), source: { ...alert(1).source!, isCanary: true } };
+
+  it("is outdated after a new important change", async () => {
+    expect(await isOutdatedAfter(alert(1, "$20\nGet started", "$20"), alert(2))).toBe(true);
+  });
+
+  it.each([
+    ["without a change", []],
+    ["after an unimportant change", [alert(1, "$20\nGet started", "$20")]],
+    ["after a change that waits for Telegram since an earlier run", [judged]],
+    ["after a change of our test page", [testPage]],
+  ])("is not outdated %s", async (_name, alerts) => {
+    expect(await isOutdatedAfter(...alerts)).toBe(false);
+  });
+
+  it("is outdated also when Telegram and the database fail afterwards", async () => {
+    telegram.mockImplementation(() => status(502));
+    store.saveAlertError.mockRejectedValue(new Error("Neon is down"));
+    expect(await isOutdatedAfter(alert(1))).toBe(true);
   });
 });
 

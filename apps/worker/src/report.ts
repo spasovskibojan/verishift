@@ -14,16 +14,22 @@ export interface ReportConfig {
 
 // The last step of every run: writes the weekly digest, sends the pending alerts and tells Healthchecks.io that all
 // is well. A problem here never fails the run. It only stops the ping, and then Healthchecks.io writes an email.
-export async function report(db: HttpDatabase, config: ReportConfig, isRunGood: boolean): Promise<void> {
+// Its answer: whether there is a new change for the website.
+export async function report(db: HttpDatabase, config: ReportConfig, isRunGood: boolean): Promise<boolean> {
   const { telegramToken: token, telegramChatId: chatId, healthcheckUrl, fetch } = config;
+  let isSiteOutdated = false;
   const isDigestDone = await isDone("The digest", () => createDueDigest(db));
   const isDelivered = await isDone("The delivery", async () => {
-    if (token && chatId) await deliverAlerts(db, { token, chatId, fetch });
+    const onNewChange = () => {
+      isSiteOutdated = true;
+    };
+    if (token && chatId) await deliverAlerts(db, { token, chatId, fetch }, onNewChange);
     // A local run has none of the three. In production an empty one must not go unnoticed.
     else if (healthcheckUrl) throw new Error("a Telegram secret is missing");
     if (await hasStuckAlerts(db)) throw new Error("some alerts can't be sent");
   });
   if (healthcheckUrl && isRunGood && isDigestDone && isDelivered) await pingHealthcheck(healthcheckUrl, fetch);
+  return isSiteOutdated;
 }
 
 async function createDueDigest(db: HttpDatabase): Promise<void> {

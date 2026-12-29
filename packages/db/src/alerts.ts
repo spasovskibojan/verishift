@@ -18,7 +18,7 @@ export interface PendingAlert {
   createdAt: Date;
   // Null for messages about the whole system.
   source: { company: string; url: string; isCanary: boolean } | null;
-  change: { id: number; before: Block[]; after: Block[] } | null;
+  change: { id: number; isJudged: boolean; before: Block[]; after: Block[] } | null;
 }
 
 // Takes pending alerts for one run. SKIP LOCKED and the reservation keep other runs away from them, and alerts of a
@@ -40,7 +40,7 @@ export async function reserveAlerts(db: HttpDatabase, limit = ALERT_LIMIT): Prom
     )
     SELECT reserved.id, reserved.kind, reserved.detail, reserved.created_at::text, reserved.change_id,
       companies.name AS company, sources.url, sources.is_canary,
-      old.blocks AS before, new.blocks AS after
+      changes.is_important IS NOT NULL AS is_judged, old.blocks AS before, new.blocks AS after
     FROM reserved
     LEFT JOIN sources ON sources.id = reserved.source_id
     LEFT JOIN companies ON companies.id = sources.company_id
@@ -60,7 +60,7 @@ export async function reserveAlerts(db: HttpDatabase, limit = ALERT_LIMIT): Prom
     change:
       row.change_id === null || row.before === null || row.after === null
         ? null
-        : { id: Number(row.change_id), before: row.before, after: row.after },
+        : { id: Number(row.change_id), isJudged: row.is_judged, before: row.before, after: row.after },
   }));
 }
 
@@ -117,6 +117,7 @@ type ReservedRow = {
   company: string | null;
   url: string | null;
   is_canary: boolean | null;
+  is_judged: boolean;
   before: Block[] | null;
   after: Block[] | null;
 };

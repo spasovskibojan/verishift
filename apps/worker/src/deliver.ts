@@ -23,11 +23,13 @@ interface JudgedAlert {
   summary: ChangeSummary | null;
 }
 
-// Sends the pending alerts. What can't be sent stays pending for the next run.
-export async function deliverAlerts(db: HttpDatabase, telegram: TelegramConfig): Promise<void> {
+// Sends the pending alerts. What can't be sent stays pending for the next run. Calls `onNewChange` before it sends
+// anything, so an error of Telegram doesn't hide a change from the website.
+export async function deliverAlerts(db: HttpDatabase, telegram: TelegramConfig, onNewChange: () => void): Promise<void> {
   const deadline = Date.now() + SEND_BUDGET_MS;
   const judged = (await reserveAlerts(db)).map(judge);
   await saveJudgments(db, judged.flatMap(judgmentOf));
+  if (judged.some(isNewForWebsite)) onNewChange();
 
   const toSend = judged.filter(({ summary }) => summary?.isImportant !== false);
   for (const [index, { alert, summary }] of toSend.entries()) {
@@ -55,6 +57,11 @@ function judge(alert: PendingAlert): JudgedAlert {
     console.error(`Change ${alert.change?.id} could not be compared: ${messageOf(error)}`);
     return { alert, summary: null };
   }
+}
+
+// An alert that couldn't be sent is judged again in every run, but the website needs its change only once.
+function isNewForWebsite({ alert: { change, source }, summary }: JudgedAlert): boolean {
+  return summary?.isImportant === true && change?.isJudged === false && source?.isCanary === false;
 }
 
 function judgmentOf({ alert, summary }: JudgedAlert): Judgment[] {
