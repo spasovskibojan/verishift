@@ -23,6 +23,7 @@ export interface Fact {
 }
 
 const PLAN_LINE = /^(?:free|hobby|starter|basic|essentials?|standard|plus|pro|professional|premium|growth|scale|teams?|business|enterprise|ultimate)(?: plan)?$/i;
+const FREE_PLAN = /^free\b/i;
 // Headings of lists and add-ons.
 const NOT_A_PLAN = /\b(?:compare|comparison|plans|pric(?:e|es|ing)|costs?|credits?|extra|add-?ons?|total|usage|included)\b/i;
 // A longer line is a sentence, which can be about any plan.
@@ -41,7 +42,7 @@ const DISCOUNT = /% off\b/i;
 const CONTINUES_PRICE = /^(?:\/|per\b|flat\b)/i;
 const BILLING_AFTER_PRICE = /^.{0,30}\bbilled (?:monthly|annually|yearly)/i;
 // "regular price $20", "save $40", "Add WhatsApp +$100" and "500 credits, $299" are not the price of the plan.
-const NOT_THE_PLAN_BEFORE = /\d|\+ ?$|\b(?:regular|was|instead|save|saves|worth|extra|additional|add|add-?on|up to|value|credits?)\b/iu;
+const NOT_THE_PLAN_BEFORE = /\d|\+ ?$|\b(?:regular|was|instead|save|saves|worth|extra|additional|add|add-?on|up to|value|credits?)\b|\badditional/iu;
 const NOT_THE_PLAN_AFTER = /^\s*of\b|\b(?:extra|additional|add-?on|credits?)\b/i;
 
 const LIMIT = /(?<![\d.,+\p{Sc}]|\p{Sc} )(\d[\d.,]{0,15}(?<![.,])) ?([km](?!\p{L}))?\+? ?(?:[\p{L}-]{1,20} ){0,2}?(credit|seat|user|member)s?(?!\p{L})(.{0,12})/iu;
@@ -69,7 +70,13 @@ export function readFacts(blocks: readonly Block[], planNames: ReadonlySet<strin
     if (findAmounts(heading).length > 0) return [...(isPlan(above) ? readSection(above, [heading], isPlan) : []), ...credits];
     return [...readSection(null, lines, isPlan), ...credits];
   });
-  return withKnownBilling(facts);
+  return withKnownBilling(facts.map(withoutWrongPlan));
+}
+
+// A free plan has no price, so the amount belongs to another plan that we can't name.
+function withoutWrongPlan(fact: Fact): Fact {
+  const isWrong = fact.plan !== null && FREE_PLAN.test(fact.plan) && fact.value > 0 && (fact.kind === "price" || fact.kind === "first_month");
+  return isWrong ? { ...fact, plan: null } : fact;
 }
 
 // A price that is "billed yearly" in one place of the page is so in the others too.

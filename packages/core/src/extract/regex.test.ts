@@ -71,6 +71,17 @@ describe("extractClaims: no claim is better than a wrong one", () => {
     ["all prices as if the yearly billing came first",
       [block("Pro", "$20/mo"), block("Team", "$50/mo"), block("Questions", "Yearly plans are cheaper.")],
       [block("Pro", "$16/mo"), block("Team", "$40/mo"), block("Questions", "Yearly plans are cheaper.")]],
+    ["both prices of a plan that has two", plan("$16/mo", "$20/mo"), plan("$18/mo", "$24/mo")],
+    ["paid prices under a free plan", [block("Free", "$0/mo", "$20/mo")], [block("Free", "$0/mo", "$25/mo")]],
+    ["one paid price under a free plan", [block("Free plan", "$20/mo")], [block("Free plan", "$25/mo")]],
+    ["an add-on whose label sticks to its name", plan("AdditionalStarts at $1/month"), plan("AdditionalStarts at $2/month")],
+    ["another billing where new prices equal old ones",
+      [block("Basic", "$40/mo", "$32/mo", "$25/mo"), block("Pro", "$100/mo", "$80/mo", "$60/mo"), block("Team", "$450/mo"), block("Questions", "Yearly plans are cheaper.")],
+      [block("Basic", "$32/mo", "$25.60/mo", "$20/mo"), block("Pro", "$80/mo", "$64/mo", "$48/mo"), block("Team", "$360/mo"), block("Questions", "Yearly plans are cheaper.")]],
+    ["one of three prices of a plan", plan("$10/mo", "$20/mo", "$50/mo"), plan("$10/mo", "$20/mo", "$60/mo")],
+    ["most prices lower, as with the yearly billing",
+      [block("Basic", "$5/mo"), block("Pro", "$20/mo"), block("Team", "$50/mo"), block("Questions", "Yearly plans are cheaper.")],
+      [block("Basic", "$5/mo"), block("Pro", "$16/mo"), block("Team", "$40/mo"), block("Questions", "Yearly plans are cheaper.")]],
     ["credits for an add-on", plan("100 credits/month", "Extra 50 credits/month"), plan("100 credits/month", "Extra 60 credits/month")],
   ])("%s", (_name, before, after) => {
     for (const claims of [extractClaims(before, after), extractClaims(after, before)]) {
@@ -121,6 +132,15 @@ describe("extractClaims", () => {
   it("believes unlabelled prices that move in both directions", () => {
     const page = (pro: string, team: string) => [block("Pro", `${pro}/mo`), block("Team", `${team}/mo`), block("Questions", "Yearly plans are cheaper.")];
     expect(extractClaims(page("$20", "$50"), page("$24", "$45"))).toHaveLength(2);
+  });
+
+  it("believes a new price when more plans kept theirs, so no other billing is shown", () => {
+    const page = (pro: string) => [block("Pro", `${pro}/mo`), block("Team", "$50/mo"), block("Business", "$90/mo"), block("Questions", "Yearly plans are cheaper.")];
+    expect(extractClaims(page("$20"), page("$25")).map(shown)).toEqual(["price: Pro 20 USD/month → 25 USD/month"]);
+  });
+
+  it("finds the price that changed in a plan that has two", () => {
+    expect(extractClaims(plan("$16/mo", "$20/mo"), plan("$16/mo", "$22/mo")).map(shown)).toEqual(["price: Pro 20 USD/month → 22 USD/month"]);
   });
 
   it("finds nothing in two equal pages", () => {

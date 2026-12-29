@@ -33,19 +33,31 @@ export function extractClaims(before: readonly Block[], after: readonly Block[])
     const own = [facts.filter((fact) => isOld.has(fact)), facts.filter((fact) => !isOld.has(fact))] as const;
     claims.push(...(kind === "price" ? comparePrices(...own, isGone, isNew) : compareValues(kind, ...own, isGone, isNew)));
   }
-  return couldBeOtherBilling(claims, [...before, ...after]) ? claims.filter((claim) => !isUnlabelled(claim)) : claims;
+  const isToggle = couldBeOtherBilling(claims, olds, news, [...before, ...after]);
+  return isToggle ? claims.filter((claim) => !isUnlabelled(claim)) : claims;
 }
 
-// Yearly billing is 10 to 50% cheaper. When a page offers it without a label, and all prices move the same way by that much,
-// the page may only show the other billing first.
+// Yearly billing is 10 to 50% cheaper. When a page offers it without a label, and prices move the same way by that much,
+// the page may only show the other billing first. That would move most plans, so it isn't so when more plans kept theirs.
 const YEARLY = /\b(?:annual(?:ly)?|yearly)\b/i;
 const LARGEST_YEARLY_DISCOUNT = 0.5;
 
-function couldBeOtherBilling(claims: PriceClaim[], blocks: readonly Block[]): boolean {
+function couldBeOtherBilling(claims: PriceClaim[], olds: Fact[], news: Fact[], blocks: readonly Block[]): boolean {
+  const moved = new Set(claims.filter(isUnlabelled).map(({ plan }) => planKey(plan!)));
+  if (plansThatKeptTheirPrices(olds, news, moved).size > moved.size) return false;
   const ratios = claims.filter(isUnlabelled).map(({ before, after }) => after!.value / before!.value);
   const isDiscount = (ratio: number) => ratio < 1 && ratio >= LARGEST_YEARLY_DISCOUNT;
   const isSameWay = ratios.every(isDiscount) || ratios.every((ratio) => isDiscount(1 / ratio));
   return ratios.length > 0 && isSameWay && blocks.some(({ heading, text }) => YEARLY.test(heading) || YEARLY.test(text));
+}
+
+function plansThatKeptTheirPrices(olds: Fact[], news: Fact[], moved: ReadonlySet<string>): Set<string> {
+  const isPaid = ({ kind, plan, value, billed }: Fact) => kind === "price" && plan !== null && value > 0 && billed === null;
+  const pricesByPlan = (facts: Fact[]) => groupBy(facts.filter(isPaid), ({ plan }) => planKey(plan!));
+  const pricesOf = (facts: Fact[] = []) => [...new Set(facts.map(({ value }) => value))].sort((a, b) => a - b).join();
+  const newPrices = pricesByPlan(news);
+  const kept = [...pricesByPlan(olds)].filter(([plan, facts]) => !moved.has(plan) && pricesOf(facts) === pricesOf(newPrices.get(plan)));
+  return new Set(kept.map(([plan]) => plan));
 }
 
 function isUnlabelled({ kind, before }: PriceClaim): boolean {
@@ -59,7 +71,7 @@ function comparePrices(olds: Fact[], news: Fact[], isGone: Test, isNew: Test): P
   const offerKey = ({ per, billed, isPerSeat }: Fact) => JSON.stringify([per, billed, isPerSeat]);
   const newByOffer = groupBy(news, offerKey);
   for (const [offer, facts] of groupBy(olds, offerKey)) {
-    const [old, next] = [onlyValue(facts), onlyValue(newByOffer.get(offer) ?? [])];
+    const [old, next] = changedPair(facts, newByOffer.get(offer) ?? []);
     // Without a period nobody knows what is compared.
     if (old?.per && next && isGone(old) && isNew(next)) claims.push(claimOf("price", old, next));
   }
@@ -84,6 +96,18 @@ function claimOf(kind: PriceClaim["kind"], old: Fact | null, next: Fact | null):
 
 function claimedValue({ value, unit, per, billed, isPerSeat, line }: Fact): ClaimedValue {
   return { value, unit, per, billed, isPerSeat, line };
+}
+
+// The old and the new price of one offer. A plan can show two, such as a monthly and a yearly one without labels. Then
+// one of them has to stay.
+function changedPair(olds: Fact[], news: Fact[]): [Fact | null, Fact | null] {
+  const only = [onlyValue(olds), onlyValue(news)] as const;
+  if (only[0] && only[1]) return [...only];
+  const [oldValues, newValues] = [new Set(olds.map(({ value }) => value)), new Set(news.map(({ value }) => value))];
+  if (oldValues.size !== 2 || newValues.size !== 2) return [null, null];
+  const gone = olds.filter(({ value }) => !newValues.has(value));
+  const added = news.filter(({ value }) => !oldValues.has(value));
+  return [onlyValue(gone), onlyValue(added)];
 }
 
 // The fact when all say the same, otherwise null.
