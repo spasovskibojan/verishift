@@ -17,6 +17,7 @@ VerishiftBot/0.1 (+https://github.com/spasovskibojan/verishift/blob/main/docs/bo
 - Public pricing pages, from a list that a person reviews. It doesn't crawl the rest of your site.
 - Each page about 4 times a day, plus one or two extra checks when something changed. After a 403, a 429 or a second error in a row we wait at least 24 hours, and after three errors in a row we stop.
 - HTML only, up to 4 MB per page. It doesn't run scripts, log in or fill in forms.
+- Old copies of the same pages, from before we started, come from the public archive of [Common Crawl](https://commoncrawl.org), not from your site.
 
 ## robots.txt
 
