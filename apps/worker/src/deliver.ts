@@ -66,8 +66,8 @@ function isNewForWebsite({ alert: { change, source }, summary }: JudgedAlert): b
 
 function judgmentOf({ alert, summary }: JudgedAlert): Judgment[] {
   if (!alert.change || !summary) return [];
-  const { isImportant, sections, reordered } = summary;
-  return [{ alertId: alert.id, changeId: alert.change.id, isImportant, details: { sections, reordered } }];
+  const { isImportant, sections, reordered, claims } = summary;
+  return [{ alertId: alert.id, changeId: alert.change.id, isImportant, details: { sections, reordered, claims } }];
 }
 
 async function send(telegram: TelegramConfig, alert: PendingAlert, summary: ChangeSummary | null): Promise<SendResult> {

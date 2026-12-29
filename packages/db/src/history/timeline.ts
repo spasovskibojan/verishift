@@ -3,9 +3,9 @@ import {
   canonicalize,
   checkQuality,
   compareBlocks,
+  describeChange,
   type Fingerprint,
   fingerprint,
-  summarizeChange,
 } from "@verishift/core";
 import type { ChangeDetails } from "../schema.ts";
 
@@ -53,7 +53,7 @@ export function toChanges(versions: readonly OldVersion[]): OldChange[] {
   return versions.slice(1).map((after, index) => {
     const before = versions[index]!;
     const { removed, added } = compareBlocks(before.blockHashes, after.blockHashes);
-    const { sections, reordered } = summarizeChange(before.blocks, after.blocks);
-    return { before, after, changedBlocks: [...removed, ...added], details: { sections, reordered } };
+    const { sections, reordered, claims } = describeChange(before.blocks, after.blocks);
+    return { before, after, changedBlocks: [...removed, ...added], details: { sections, reordered, claims } };
   });
 }

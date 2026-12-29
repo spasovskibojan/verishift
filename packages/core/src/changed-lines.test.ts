@@ -72,12 +72,41 @@ describe("changedLines", () => {
     expect(textOf(change!.after!).length).toBeLessThanOrEqual(230);
   });
 
+  const valueOf = (value: number) => ({ value, unit: "USD", per: "month" as const, billed: null, isPerSeat: false, line: `Pro $${value} per month` });
+  const claims = [{ kind: "price" as const, plan: "Pro", before: valueOf(20), after: valueOf(25) }];
+
   it("puts a changed price first and keeps a line without a partner alone", () => {
-    const changes = changedLines({ removed: ["Free support", "Pro $20 per month"], added: ["Pro $25 per month", "SSO"] });
+    const changes = changedLines({ removed: ["Free support", "Pro $20 per month"], added: ["Pro $25 per month", "SSO"] }, { claims });
     expect(changes.map(({ before, after }) => [marked(before), marked(after)])).toEqual([
       ["Pro $[20] per month", "Pro $[25] per month"],
       ["Free support", ""],
       ["", "SSO"],
     ]);
+  });
+
+  it("finds the claimed price among others that look more alike", () => {
+    const [change] = changedLines({ removed: ["Pro $20 per month"], added: ["Pro plan $90 per month", "Pro $25 per month"] }, { claims });
+    expect(textOf(change!.after!)).toBe("Pro $25 per month");
+    expect(change!.isUnclear).toBeUndefined();
+  });
+
+  it.each([
+    ["two prices without a claim", "Pro $20 per month", "Pro $25 per month", true],
+    ["a price next to a number", "$20", "20 seats", true],
+    ["the same price in other words", "$20 per user per month", "$20/month per user", undefined],
+    ["the same sentence with another price", "Add more custom domains to your site for $15/month", "Add more custom domains to your site for $13/month", undefined],
+  ])("says whether it is clear: %s", (_name, before, after, isUnclear) => {
+    expect(changedLines({ removed: [before], added: [after] })).toMatchObject([{ before: expect.anything(), after: expect.anything() }]);
+    expect(changedLines({ removed: [before], added: [after] })[0]!.isUnclear).toBe(isUnclear);
+  });
+
+  it("never compares the prices of two billings", () => {
+    const switched = claims.map((claim) => ({ ...claim, kind: "billing_switch" as const }));
+    expect(changedLines({ removed: ["Pro $20 per month"], added: ["Pro $25 per month"] }, { claims: switched })[0]!.isUnclear).toBe(true);
+  });
+
+  it("lets old and new prices without a partner take turns", () => {
+    const changes = changedLines({ removed: ["$1", "$2", "$3"], added: ["8€", "9€"] });
+    expect(changes.map(({ before, after }) => textOf(before ?? after!))).toEqual(["$1", "8€", "$2", "9€", "$3"]);
   });
 });

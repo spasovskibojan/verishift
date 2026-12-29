@@ -40,7 +40,9 @@ describe("shownPlaces", () => {
   const plain = (text: string) => [{ text, isChanged: false }];
 
   it("puts an old line next to the new one, and marks what is different", () => {
-    const { places } = shownPlaces({ sections: [section("Pro", ["$20 per user"], ["$25 per user"])], reordered: [] });
+    const valueOf = (value: number) => ({ value, unit: "USD", per: "month" as const, billed: null, isPerSeat: true, line: `$${value} per user` });
+    const claims = [{ kind: "price" as const, plan: "Pro", before: valueOf(20), after: valueOf(25) }];
+    const { places } = shownPlaces({ sections: [section("Pro", ["$20 per user"], ["$25 per user"])], reordered: [], claims });
     const price = (amount: string) => [...plain("$"), { text: amount, isChanged: true }, ...plain(" per user")];
     expect(places).toEqual([{ heading: "Pro", replaced: [{ before: price("20"), after: price("25") }], removed: [], added: [], hidden: 0 }]);
   });
@@ -49,6 +51,11 @@ describe("shownPlaces", () => {
     const text = (word: string) => `${"same ".repeat(100)}${word}${" same".repeat(100)}`;
     const { places } = shownPlaces({ sections: [section("Pro", [text("old")], [text("new")])], reordered: [] });
     expect(places[0]!.replaced[0]!.after).toContainEqual({ text: "new", isChanged: true });
+  });
+
+  it("keeps two prices apart when nobody knows if one became the other", () => {
+    const { places } = shownPlaces({ sections: [section("Pro", ["$20 per user"], ["$25 per user"])], reordered: [] });
+    expect(places).toEqual([{ heading: "Pro", replaced: [], removed: [plain("$20 per user")], added: [plain("$25 per user")], hidden: 0 }]);
   });
 
   it("keeps lines without a partner apart", () => {

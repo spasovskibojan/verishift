@@ -40,8 +40,8 @@ export const alertKind = pgEnum("alert_kind", [
 export const alertStatus = pgEnum("alert_status", ["pending", "sent", "skipped"]);
 export const runStatus = pgEnum("run_status", ["running", "succeeded", "failed"]);
 
-// What the website shows of a change: the old and the new lines, without the rest of the page.
-export type ChangeDetails = Pick<ChangeSummary, "sections" | "reordered">;
+// What the website shows of a change: the old and the new lines and what they mean for the prices, without the rest of the page.
+export type ChangeDetails = Pick<ChangeSummary, "sections" | "reordered" | "claims">;
 
 export const companies = pgTable("companies", {
   id: id(),

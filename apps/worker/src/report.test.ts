@@ -36,7 +36,7 @@ const alert = (id: number, before = "$20", after = "$25"): PendingAlert => ({
   source: { company: `Company ${id}`, url: "https://acme.com/", isCanary: false },
   change: { id: id * 10, isJudged: false, before: price(before), after: price(after) },
 });
-const priceChange = { sections: [{ heading: "Pro", removed: ["$20"], added: ["$25"] }], reordered: [] };
+const priceChange = { sections: [{ heading: "Pro", removed: ["$20"], added: ["$25"] }], reordered: [], claims: [] };
 const ok = () => new Response("{}");
 const status = (code: number) => new Response("{}", { status: code });
 
@@ -70,7 +70,7 @@ describe("report: sending", () => {
 
     expect(store.saveJudgments).toHaveBeenCalledExactlyOnceWith(db, [
       { alertId: 1, changeId: 10, isImportant: true, details: priceChange },
-      { alertId: 2, changeId: 20, isImportant: false, details: { sections: [], reordered: [] } },
+      { alertId: 2, changeId: 20, isImportant: false, details: { sections: [], reordered: [], claims: [] } },
       { alertId: 3, changeId: 30, isImportant: true, details: priceChange },
     ]);
     expect(telegram.mock.calls.map(([{ text }]) => text.split("\n")[0])).toEqual([

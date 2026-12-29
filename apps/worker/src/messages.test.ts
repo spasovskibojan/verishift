@@ -68,13 +68,13 @@ describe("buildMessage: changes", () => {
   });
 
   it("never shows an old price without the new one", () => {
-    const names = ["Alpha", "Bravo", "Charlie", "Delta", "Echo", "Foxtrot"];
+    const names = ["Alpha", "Bravo", "Charlie", "Delta", "Echo", "Foxtrot", "Golf"];
     const prices = (first: number) => names.map((name, index) => `${name} $${first + index}`);
     const quote = quoteOf(messageOf(changed([block("Pro", "Zulu €5", ...prices(10))], [block("Pro", ...prices(20))])));
     const shown = (sign: string) => names.filter((name) => quote.includes(`${sign} ${name} `));
     expect(shown("-")).toEqual(shown("+"));
-    expect(shown("+")).toHaveLength(5);
-    expect(quote).toMatch(/… and 2 more lines$/);
+    expect(shown("+")).toHaveLength(6);
+    expect(quote).toMatch(/… and 3 more lines$/);
   });
 
   it("shows a price at the end of a long line with many other changes", () => {

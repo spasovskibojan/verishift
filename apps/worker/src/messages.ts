@@ -1,4 +1,4 @@
-import { type ChangedSection, changedLines, type ChangeSummary, hasPrice, shorten, summarizeChange, textOf, withoutControlCharacters } from "@verishift/core";
+import { type ChangedSection, changedLines, type ChangeSummary, describeChange, hasPrice, shorten, textOf, withoutControlCharacters } from "@verishift/core";
 import type { ChangedPage, DigestWeek, PendingAlert, WeekSummary } from "@verishift/db";
 import type { TelegramMessage } from "./telegram.ts";
 
@@ -28,7 +28,7 @@ export function isNight(now: Date): boolean {
 
 // Null for a change that doesn't matter.
 export function summaryOf({ change }: PendingAlert): ChangeSummary | null {
-  return change && summarizeChange(change.before, change.after);
+  return change && describeChange(change.before, change.after);
 }
 
 export function buildMessage(alert: PendingAlert, summary: ChangeSummary | null): TelegramMessage {
@@ -40,7 +40,7 @@ export function buildMessage(alert: PendingAlert, summary: ChangeSummary | null)
     case "change":
       return withQuote(
         `${name} changed its pricing page`,
-        summary ? describeChange(summary) : "The change could not be read.",
+        summary ? textOfChange(summary) : "The change could not be read.",
         `Change ${alert.change?.id} · confirmed ${TIME.format(createdAt)}`,
         button,
       );
@@ -85,13 +85,13 @@ function withQuote(title: string, quoted: string, footer: string, button: Telegr
   };
 }
 
-function describeChange({ sections, reordered }: ChangeSummary): string {
+function textOfChange({ sections, reordered, claims }: ChangeSummary): string {
   const parts: string[] = [];
   let room = MAX_CHANGED_LINES;
   let hidden = 0;
   for (const section of pricesFirst(sections)) {
     const shown: string[] = [];
-    for (const { before, after } of changedLines(section)) {
+    for (const { before, after } of changedLines(section, { claims })) {
       const lines = [...(before ? [`- ${textOf(before)}`] : []), ...(after ? [`+ ${textOf(after)}`] : [])];
       // An old line never stands without its new one.
       if (lines.length > room) room = 0;

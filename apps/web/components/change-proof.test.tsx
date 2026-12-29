@@ -23,9 +23,17 @@ const proofOf = (changed?: Partial<PublicChange>) => renderToStaticMarkup(<Chang
 describe("ChangeProof", () => {
   it("shows both versions, the three times and the source", () => {
     const html = proofOf();
-    for (const text of ["26 December 2026 at 08:00 UTC", "26 December 2026 at 14:00 UTC", "26 December 2026 at 14:30 UTC", 'href="https://acme.com/pricing"', "Before", "After"]) {
+    for (const text of ["26 December 2026 at 08:00 UTC", "26 December 2026 at 14:00 UTC", "26 December 2026 at 14:30 UTC", 'href="https://acme.com/pricing"', "Removed", "Added"]) {
       expect(html).toContain(text);
     }
+  });
+
+  it("puts two prices side by side only when the change is clear", () => {
+    const valueOf = (value: number) => ({ value, unit: "USD", per: "month" as const, billed: null, isPerSeat: true, line: `$${value} per user` });
+    const { details } = change();
+    const html = proofOf({ details: { ...details, claims: [{ kind: "price", plan: "Pro", before: valueOf(20), after: valueOf(25) }] } });
+    expect(html).toContain("Before");
+    expect(proofOf()).not.toContain("Before");
   });
 
   it("claims no exact day and no second check for a change from the archive", () => {

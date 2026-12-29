@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { fingerprint } from "./blocks.ts";
 import { type Block, canonicalize } from "./canonicalize.ts";
-import { summarizeChange } from "./summarize-change.ts";
+import { changedSections, describeChange, summarizeChange } from "./summarize-change.ts";
 
 const block = (heading: string, ...lines: string[]): Block => ({ heading, text: lines.join("\n") });
 const pro = block("Pro", "$20", "SSO", "API");
@@ -186,6 +186,22 @@ describe("summarizeChange: what changed", () => {
   it("names the price table when only the order changed", () => {
     const table = (...prices: string[]) => [block("Compare", "Pro", "Team", ...prices)];
     expect(summarizeChange(table("$20", "$40"), table("$40", "$20"))).toEqual({ isImportant: true, sections: [], reordered: ["Compare"] });
+  });
+});
+
+describe("changedSections", () => {
+  it("has every changed line, also the unimportant ones", () => {
+    const [before, after] = [farFromPlans(block("Customers", "“Great tool”")), farFromPlans(block("Customers", "“We love it”"))];
+    expect(summarizeChange(before, after).sections).toEqual([]);
+    expect(changedSections(before, after)).toEqual([{ heading: "Customers", removed: ["“Great tool”"], added: ["“We love it”"] }]);
+    expect(changedSections(before, before)).toEqual([]);
+  });
+});
+
+describe("describeChange", () => {
+  it("adds the prices that changed for sure to the summary", () => {
+    const [before, after] = [[block("Pro", "$20/mo")], [block("Pro", "$25/mo")]];
+    expect(describeChange(before, after)).toMatchObject({ ...summarizeChange(before, after), claims: [{ kind: "price", before: { value: 20 }, after: { value: 25 } }] });
   });
 });
 

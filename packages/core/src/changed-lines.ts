@@ -1,3 +1,5 @@
+import { findAmounts } from "./extract/amounts.ts";
+import type { PriceClaim } from "./extract/regex.ts";
 import { hasPrice } from "./quality.ts";
 import type { ChangedSection } from "./summarize-change.ts";
 
@@ -26,23 +28,87 @@ export interface TextPart {
 export interface LineChange {
   before?: TextPart[];
   after?: TextPart[];
+  // Two different prices that belong near each other, but nobody knows if one became the other.
+  isUnclear?: boolean;
 }
 
-// Every old line together with the new one that is most like it, prices first. Lines over the limit are left out.
-export function changedLines({ removed, added }: Pick<ChangedSection, "removed" | "added">, maxLines = MAX_COMPARED_LINES): LineChange[] {
+interface LinePair {
+  before?: string;
+  after?: string;
+}
+
+// Every old line together with the new one that is most like it, prices first. Two different prices are unclear unless
+// the change is claimed. Lines over the limit are left out.
+export function changedLines(
+  { removed, added }: Pick<ChangedSection, "removed" | "added">,
+  { claims = [], maxLines = MAX_COMPARED_LINES }: { claims?: readonly PriceClaim[]; maxLines?: number } = {},
+): LineChange[] {
   const olds = pricedFirst(removed).slice(0, maxLines);
   const news = pricedFirst(added).slice(0, maxLines);
-  const pairs = olds.map((before): { before?: string; after?: string } => {
-    const match = mostAlike(before, news);
-    return match === -1 ? { before } : { before, after: news.splice(match, 1)[0]! };
-  });
-  pairs.push(...news.map((after) => ({ after })));
+  const isClaimed = (before: string, after: string) =>
+    claims.some((claim) => claim.kind !== "billing_switch" && claim.before?.line === before && claim.after?.line === after);
+  const partners = new Map<number, string>();
+  const pairBy = (find: (before: string) => number) => {
+    for (const [index, before] of olds.entries()) {
+      if (partners.has(index)) continue;
+      const match = find(before);
+      if (match !== -1) partners.set(index, news.splice(match, 1)[0]!);
+    }
+  };
+  pairBy((before) => news.findIndex((after) => isClaimed(before, after)));
+  pairBy((before) => mostAlike(before, news));
 
-  const isPriced = ({ before = "", after = "" }) => hasPrice(before) || hasPrice(after);
-  return [...pairs.filter(isPriced), ...pairs.filter((pair) => !isPriced(pair))].map(({ before, after }) => ({
-    ...(before !== undefined && { before: shownParts(before, after) }),
-    ...(after !== undefined && { after: shownParts(after, before) }),
-  }));
+  const pairs = olds.map((before, index): LinePair => (partners.has(index) ? { before, after: partners.get(index)! } : { before }));
+  return sortPairs([...pairs, ...news.map((after): LinePair => ({ after }))]).map(({ before, after }) => {
+    if (before !== undefined && after !== undefined && !isClaimed(before, after) && isOtherPrice(before, after)) {
+      return { before: withoutMarks(shownParts(before, after)), after: withoutMarks(shownParts(after, before)), isUnclear: true };
+    }
+    return {
+      ...(before !== undefined && { before: shownParts(before, after) }),
+      ...(after !== undefined && { after: shownParts(after, before) }),
+    };
+  });
+}
+
+function withoutMarks(parts: TextPart[]): TextPart[] {
+  return [{ text: textOf(parts), isChanged: false }];
+}
+
+// Prices first. Old and new prices without a partner take turns, so a short list never shows only one kind.
+function sortPairs(pairs: LinePair[]): LinePair[] {
+  const isPriced = ({ before = "", after = "" }: LinePair) => hasPrice(before) || hasPrice(after);
+  const priced = pairs.filter(isPriced);
+  const olds = priced.filter(({ after }) => after === undefined);
+  const news = priced.filter(({ before }) => before === undefined);
+  const inTurns = Array.from({ length: Math.max(olds.length, news.length) }, (_, index) => [olds[index], news[index]]).flat();
+  return [
+    ...priced.filter(({ before, after }) => before !== undefined && after !== undefined),
+    ...inTurns.filter((pair) => pair !== undefined),
+    ...pairs.filter((pair) => !isPriced(pair)),
+  ];
+}
+
+// The words around a price say nothing about what it is for.
+const PRICE_WORD = /^(?:per|month|monthly|mo|year|yearly|annually|yr|billed|flat|user|users|seat|seats|from|then|first|usd|eur|gbp)$/i;
+const MIN_SHARED_WORDS = 4;
+
+// True for two prices that nobody should read as one change. The same sentence with another price is one change.
+function isOtherPrice(before: string, after: string): boolean {
+  const pricedLines = [before, after].filter(hasPrice).length;
+  if (pricedLines === 0) return false;
+  const prices = pricesOf(before);
+  if (prices !== "" && prices === pricesOf(after)) return false;
+
+  const wordsIn = (line: string) => new Set(wordsOf(line).filter((word) => /\p{L}/u.test(word) && !PRICE_WORD.test(word)));
+  const [oldWords, newWords] = [wordsIn(before), wordsIn(after)];
+  const shared = [...oldWords].filter((word) => newWords.has(word)).length;
+  // "$20" and "20 seats" share only a number.
+  if (pricedLines === 1) return shared === 0;
+  return shared < MIN_SHARED_WORDS || shared < Math.min(oldWords.size, newWords.size) / 2;
+}
+
+function pricesOf(line: string): string {
+  return [...new Set(findAmounts(line).map(({ value, currency }) => `${value} ${currency}`))].sort().join();
 }
 
 export function textOf(parts: readonly TextPart[]): string {

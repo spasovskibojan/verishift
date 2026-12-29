@@ -1,4 +1,4 @@
-import { withoutControlCharacters } from "@verishift/core";
+import { type ClaimedValue, withoutControlCharacters } from "@verishift/core";
 import {
   type ChangeDetails,
   connect,
@@ -35,7 +35,7 @@ async function loadSiteData(): Promise<SiteData> {
   return { changes: changes.map((change) => ({ ...change, details: readable(change.details) })), companies, stats };
 }
 
-function readable({ sections, reordered }: ChangeDetails): ChangeDetails {
+function readable({ sections, reordered, claims = [] }: ChangeDetails): ChangeDetails {
   const all = (lines: string[]) => lines.map(withoutControlCharacters);
   return {
     sections: sections.map(({ heading, removed, added }) => ({
@@ -44,5 +44,10 @@ function readable({ sections, reordered }: ChangeDetails): ChangeDetails {
       added: all(added),
     })),
     reordered: all(reordered),
+    claims: claims.map((claim) => ({ ...claim, plan: claim.plan && withoutControlCharacters(claim.plan), before: readableValue(claim.before), after: readableValue(claim.after) })),
   };
+}
+
+function readableValue(value: ClaimedValue | null): ClaimedValue | null {
+  return value && { ...value, line: withoutControlCharacters(value.line) };
 }

@@ -25,7 +25,7 @@ export interface Day {
 
 export interface Place {
   heading: string;
-  replaced: Required<LineChange>[];
+  replaced: Required<Pick<LineChange, "before" | "after">>[];
   removed: NonNullable<LineChange["before"]>[];
   added: NonNullable<LineChange["after"]>[];
   hidden: number;
@@ -66,14 +66,14 @@ export interface ShownPlaces {
 }
 
 // The first changed places of a page, and how many more there are.
-export function shownPlaces({ sections, reordered }: ChangeDetails): ShownPlaces {
-  const places = sections.slice(0, MAX_PLACES).map((section) => placeOf(section, changedLines(section).slice(0, MAX_LINE_CHANGES)));
+export function shownPlaces({ sections, reordered, claims }: ChangeDetails): ShownPlaces {
+  const places = sections.slice(0, MAX_PLACES).map((section) => placeOf(section, changedLines(section, { claims }).slice(0, MAX_LINE_CHANGES)));
   const moved = namesOf(reordered.slice(0, MAX_PLACES));
   return { places, moved, hidden: sections.length + reordered.length - places.length - moved.length };
 }
 
-export function allPlaces({ sections, reordered }: ChangeDetails): ShownPlaces {
-  return { places: sections.map((section) => placeOf(section, changedLines(section, Infinity))), moved: namesOf(reordered), hidden: 0 };
+export function allPlaces({ sections, reordered, claims }: ChangeDetails): ShownPlaces {
+  return { places: sections.map((section) => placeOf(section, changedLines(section, { claims, maxLines: Infinity }))), moved: namesOf(reordered), hidden: 0 };
 }
 
 function namesOf(headings: string[]): string[] {
@@ -84,9 +84,9 @@ function placeOf(section: ChangeDetails["sections"][number], shown: LineChange[]
   const shownLines = shown.reduce((count, { before, after }) => count + (before ? 1 : 0) + (after ? 1 : 0), 0);
   return {
     heading: section.heading,
-    replaced: shown.flatMap(({ before, after }) => (before && after ? [{ before, after }] : [])),
-    removed: shown.flatMap(({ before, after }) => (before && !after ? [before] : [])),
-    added: shown.flatMap(({ before, after }) => (after && !before ? [after] : [])),
+    replaced: shown.flatMap(({ before, after, isUnclear }) => (before && after && !isUnclear ? [{ before, after }] : [])),
+    removed: shown.flatMap(({ before, after, isUnclear }) => (before && (!after || isUnclear) ? [before] : [])),
+    added: shown.flatMap(({ before, after, isUnclear }) => (after && (!before || isUnclear) ? [after] : [])),
     hidden: section.removed.length + section.added.length - shownLines,
   };
 }

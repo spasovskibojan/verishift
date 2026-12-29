@@ -1,4 +1,5 @@
 import type { Block } from "./canonicalize.ts";
+import { extractClaims, type PriceClaim } from "./extract/regex.ts";
 import { isOffer } from "./line-rules.ts";
 import { withoutMatches } from "./multiset.ts";
 import { type Line, planNamesOf, type Section, spellingKey, toSections } from "./page-sections.ts";
@@ -16,6 +17,14 @@ export interface ChangeSummary {
   sections: ChangedSection[];
   // Headings of plans and price tables with the same text in another order or place, such as two swapped prices.
   reordered: string[];
+  // The prices and limits that changed for sure. Missing in changes that were saved before the extractor existed.
+  claims?: PriceClaim[];
+}
+
+interface SectionChange extends ChangedSection {
+  isPlan: boolean;
+  isOrdered: boolean;
+  isReordered: boolean;
 }
 
 interface Pair {
@@ -23,25 +32,48 @@ interface Pair {
   after: Section | null;
 }
 
+// What a person and the website get to see: the summary with the prices that changed for sure.
+export function describeChange(before: readonly Block[], after: readonly Block[]): ChangeSummary {
+  return { ...summarizeChange(before, after), claims: extractClaims(before, after) };
+}
+
 // Compares two versions of a page. When in doubt a change is important.
 export function summarizeChange(before: readonly Block[], after: readonly Block[]): ChangeSummary {
   const sections: ChangedSection[] = [];
   const planNames = planNamesOf([...before, ...after]);
-  const { pairs, moved } = compareSections(toSections(before), toSections(after));
-  const reordered = new Set(moved.map(nameOf));
+  const { changes, moved } = compareVersions(before, after);
+  const reordered = new Set(moved);
 
-  for (const pair of pairs) {
-    const isEither = (test: (section: Section) => boolean) => [pair.before, pair.after].some((section) => section && test(section));
-    const heading = pair.after?.heading ?? pair.before?.heading ?? "";
-    const { removed, added, isReordered } = compareLines(pair);
+  for (const { heading, removed, added, isPlan, isOrdered, isReordered } of changes) {
     const changed = [...removed, ...added];
-
-    if (isReordered && isEither(({ isOrdered }) => isOrdered)) reordered.add(heading);
-    if (changed.length > 0 && (isEither(({ isPlan }) => isPlan) || changed.some(({ readable }) => isOffer(readable, planNames)))) {
-      sections.push({ heading, removed: removed.map(({ readable }) => readable), added: added.map(({ readable }) => readable) });
-    }
+    if (isReordered && isOrdered) reordered.add(heading);
+    if (changed.length > 0 && (isPlan || changed.some((line) => isOffer(line, planNames)))) sections.push({ heading, removed, added });
   }
   return { isImportant: sections.length + reordered.size > 0, sections, reordered: [...reordered] };
+}
+
+// Every changed line, also the ones that `summarizeChange` leaves out as unimportant.
+export function changedSections(before: readonly Block[], after: readonly Block[]): ChangedSection[] {
+  return compareVersions(before, after)
+    .changes.filter(({ removed, added }) => removed.length + added.length > 0)
+    .map(({ heading, removed, added }) => ({ heading, removed, added }));
+}
+
+function compareVersions(before: readonly Block[], after: readonly Block[]): { changes: SectionChange[]; moved: string[] } {
+  const { pairs, moved } = compareSections(toSections(before), toSections(after));
+  const changes = pairs.map((pair) => {
+    const isEither = (test: (section: Section) => boolean) => [pair.before, pair.after].some((section) => section !== null && test(section));
+    const { removed, added, isReordered } = compareLines(pair);
+    return {
+      heading: pair.after?.heading ?? pair.before?.heading ?? "",
+      removed: removed.map(({ readable }) => readable),
+      added: added.map(({ readable }) => readable),
+      isPlan: isEither(({ isPlan }) => isPlan),
+      isOrdered: isEither(({ isOrdered }) => isOrdered),
+      isReordered,
+    };
+  });
+  return { changes, moved: moved.map(nameOf) };
 }
 
 function nameOf({ isHeadingOnly, heading, lines }: Section): string {
