@@ -2,6 +2,18 @@
 
 Every fixed bug has a test, so it can't come back unnoticed.
 
+## Prices under the wrong plan (29 Dec 2026, stress test)
+- **Symptom:** none yet. The extractor read "$20" as the price of a free plan, and "Additional: starts at $1/month" as the price of a paid plan. A change of these numbers could have become a wrong claim.
+- **Cause:** a price goes to the last plan name above it. The word "Additional" was missed because the page sticks it to the next word.
+- **Fix:** a free plan never gets a price above zero, and the label also counts without a space (`packages/core/src/extract/facts.ts`).
+- **Found by:** comparing the plan prices with the schema.org data of the same pages.
+- **Tests:** `paid prices under a free plan`, `one paid price under a free plan`, `an add-on whose label sticks to its name`.
+
+## The website was not published after a push (29 Dec 2026)
+- **Symptom:** two builds on Cloudflare failed, while GitHub's CI was green. The site stayed on the version before.
+- **Cause, most likely:** a speed test with an unrealistically big page took 2.5 of its 3 seconds on GitHub, and Cloudflare is slower. The build log was not read.
+- **Fix:** a smaller page, the same limit. The next build passed.
+
 ## An import without its files deleted the history (29 Dec 2026, review)
 - **Symptom:** none yet. Without the archive folder, the import would have removed every old change of a company, with the verdicts of a person, and called it a success.
 - **Cause:** "no copies" was read as "no changes any more", and a rerun removes changes that are gone.
