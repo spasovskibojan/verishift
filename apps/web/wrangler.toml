@@ -1,4 +1,4 @@
-name = "verishift"
+name = "app"
 compatibility_date = "2026-12-15"
 # The public website. Files only, so a visitor runs no code.
 workers_dev = true
