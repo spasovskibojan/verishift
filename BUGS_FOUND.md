@@ -2,6 +2,18 @@
 
 Every fixed bug has a test, so it can't come back unnoticed.
 
+## A new build of the website showed old data (29 Dec 2026, review)
+- **Symptom:** a second build on the same machine printed the data of the first one and asked the database nothing.
+- **Cause:** Next.js keeps the answers of `fetch` in `.next/cache/fetch-cache`, also between builds, and the Neon driver uses `fetch`. `cache: "no-store"` is no way out, because a static export then fails.
+- **Fix:** the `build` script deletes that folder first (`apps/web/package.json`), and the build cache at Cloudflare stays off.
+- **Test:** by hand: build, change a name in the dev database, build again. The old script showed the old name, the new one the new name.
+
+## The website hid changed lines without saying so (29 Dec 2026, review)
+- **Symptom:** of 50 new lines the page showed 4 and "26 more". A change that only moved plans said "2 more places" without naming them.
+- **Cause:** only the first 30 lines are compared, and the rest was not counted. Moved places had no text of their own.
+- **Fix:** the count starts from all lines, moved places are named, and the page of a change shows every line (`apps/web/lib/timeline.ts`).
+- **Tests:** `counts every line of a long list`, `counts the lines and the places that are left out`, `leaves nothing out`.
+
 ## robots.txt was not asked after a redirect (27 Dec 2026, review)
 - **Symptom:** when an allowed page redirected to a forbidden address of the same site, we downloaded it. None of the 30 pages redirected on 27 Dec.
 - **Cause:** only the address from our list was checked.
