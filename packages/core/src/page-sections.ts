@@ -25,11 +25,13 @@ const WHAT_IS_INCLUDED = /\bincluded\b/i;
 const VALUE = /^(?:[^\p{L}]*|\d[\d.,]* ?\p{L}{1,3}\+?|yes|no)$/iu;
 const TABLE_CELL = /^(?:[✓✔✗✘×✅❌—–-]|\d[\d.,]*(?: ?\p{L}{1,3})?|yes|no)$/iu;
 const MIN_TABLE_CELLS = 2;
+// "$99per month", "$99 / month" and "$99/mo" are the same price. Expects small letters.
+const PER_MONTH = / ?(?:(?<!\p{L})per |\/ ?)(?:month|mo)(?!\p{L})/gu;
 
 export interface Line {
   // For people. A value is shown with the name of its row: "Projects 3".
   readable: string;
-  // For comparing: numbers that move all the time are replaced.
+  // For comparing: without the spelling, and numbers that move all the time are replaced.
   key: string;
 }
 
@@ -112,19 +114,25 @@ function comparesPlans(lines: string[], planNames: Set<string>): boolean {
   return named.size >= 2 || lines.filter((line) => TABLE_CELL.test(line)).length >= MIN_TABLE_CELLS;
 }
 
+// Two ways to write the same thing get the same key.
+export function spellingKey(text: string): string {
+  return text.toLowerCase().replace(PER_MONTH, "/mo").replace(/ ?\/ ?/g, "/");
+}
+
 function toLines(texts: string[], isPlan: boolean): Line[] {
   let row = "";
   const lines = texts.map((text, index) => {
     if (!VALUE.test(text)) {
-      row = text;
-      return { text, readable: text, key: withoutMovingNumbers(text) };
+      // "$20/mo, billed yearly" can stand before a value, but it is not what the value counts.
+      if (!hasPrice(text)) row = text;
+      return { text, readable: text, key: spellingKey(withoutMovingNumbers(text)) };
     }
     // A total and what it counts can be on two lines: "2.1m+", "tickets resolved".
     const next = texts[index + 1] ?? "";
     const isMoving = withoutMovingNumbers(`${text} ${next}`) === `# ${next}`;
     // Prices often stand under a list of plan names, where the last name would be wrong.
     const readable = hasPrice(text) ? text : `${row} ${text}`.trim();
-    return { text, readable, key: isMoving ? "#" : readable };
+    return { text, readable, key: isMoving ? "#" : spellingKey(readable) };
   });
   return lines.filter(({ text }) => !isButton(text, isPlan)).map(({ readable, key }) => ({ readable, key }));
 }

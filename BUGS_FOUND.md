@@ -2,6 +2,12 @@
 
 Every fixed bug has a test, so it can't come back unnoticed.
 
+## Another spelling counted as a change (29 Dec 2026, old copies)
+- **Symptom:** "$99per month" and "$99/mo", or a plan name in capital letters, were listed as a removed and an added line. A limit could get the price before it as its name, so it "changed" together with the price.
+- **Cause:** lines were compared letter by letter, and every longer line could name the values after it.
+- **Fix:** for comparing only, capital letters, the spaces around "/" and the ways to write "per month" are ignored, and a line with a price never names a value (`packages/core/src/page-sections.ts`). The fingerprints stay the same.
+- **Tests:** `another way to write per month`, `capital letters`, `never names a value after a price`, `finds a plan again when its name has other capital letters`.
+
 ## The website build replaced the engine (29 Dec 2026, own setup)
 - **Symptom:** after a push, the live engine had no code, no schedule handler and no secrets. No scheduled run was missed, because it was noticed and restored within three minutes.
 - **Cause:** the repo was connected to the wrong Worker in the Cloudflare dashboard. Cloudflare deploys to the connected Worker, whatever the name in the config says.

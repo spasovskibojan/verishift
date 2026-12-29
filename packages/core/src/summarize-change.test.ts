@@ -41,6 +41,8 @@ describe("summarizeChange: important changes", () => {
     ["a feature that is no longer available", farFromPlans(block("Usage", "MCP", "Available")), farFromPlans(block("Usage", "MCP", "Not available"))],
     ["a new row in a table of plans", [pro, team, ...between, block("Security", "Pro", "Team", "SAML")], [pro, team, ...between, block("Security", "Pro", "Team", "SAML", "SCIM")]],
     ["a limit in words", farFromPlans(block("Limits", "Unlimited projects")), farFromPlans(block("Limits", "Projects"))],
+    ["another period", [block("Pro", "$20 / month")], [block("Pro", "$20 / year")]],
+    ["a price for each month of a longer period", [block("Pro", "$20 per month")], [block("Pro", "$20 per 3 months")]],
     ["a rounded limit", [block("Pro", "$20", "10k+ messages per month")], [block("Pro", "$20", "5k+ messages per month")]],
     ["a shorter trial", farFromPlans(block("Questions", "Starts with a 30-day free trial.")), farFromPlans(block("Questions", "Starts with a 7-day free trial."))],
     ["prices swapped next to a new button", [block("Compare", "Pro", "Team", "$20", "$40")], [block("Compare", "Pro", "Team", "$40", "$20", "Get started")]],
@@ -92,6 +94,10 @@ describe("summarizeChange: changes that don't matter", () => {
     ["a quote with numbers", farFromPlans(block("Customers", "“We grew from 50 to 100 people for free”")), farFromPlans(block("Customers", "“We grew from 50 to 200 people for free”"))],
     ["another button in a plan", [block("Pro", "$20", "Buy now")], [block("Pro", "$20", "Upgrade")]],
     ["a button in a plan", [pro], [block("Pro", "$20", "SSO", "API", "Get started")]],
+    ["the spaces around a slash", [block("Pro", "$4.99 / month")], [block("Pro", "$4.99/ month")]],
+    ["another way to write per month", [block("Pro", "$99per month", "5 seats / month", "3 GB per mo")], [block("Pro", "$99/mo", "5 seats per month", "3 GB/month")]],
+    ["capital letters", [block("Pro", "$20", "Audit Log")], [block("Pro", "$20", "AUDIT LOG")]],
+    ["a plan name in capital letters", [pro, team], [{ ...pro, heading: "PRO" }, team]],
   ])("%s", (_name, before, after) => {
     const nothing = { isImportant: false, sections: [], reordered: [] };
     expect(summarizeChange(before, after)).toEqual(nothing);
@@ -115,6 +121,11 @@ describe("summarizeChange: what changed", () => {
     expect(sections).toEqual([{ heading: "Growth", removed: ["Pro"], added: ["Growth"] }]);
   });
 
+  it("finds a plan again when its name has other capital letters", () => {
+    const { sections } = summarizeChange([pro, team], [{ ...pro, heading: "PRO", text: "$25\nSSO\nAPI" }, team]);
+    expect(sections).toEqual([{ heading: "PRO", removed: ["$20"], added: ["$25"] }]);
+  });
+
   it("lists every line of a new plan, after the plans before it", () => {
     const { sections } = summarizeChange([pro, team], [{ ...pro, text: "$25" }, team, enterprise]);
     expect(sections.map(({ heading }) => heading)).toEqual(["Pro", "Enterprise"]);
@@ -129,6 +140,13 @@ describe("summarizeChange: what changed", () => {
   it("shows a value with the name of its row, not with the value before it", () => {
     const table = (mark: string) => [block("Compare", "SAML", mark, "✓", "SCIM", "—", "✓")];
     expect(summarizeChange(table("—"), table("✓")).sections).toEqual([{ heading: "Compare", removed: ["SAML —"], added: ["SAML ✓"] }]);
+  });
+
+  it("never names a value after a price", () => {
+    const table = (price: string) => [block("Compare", "Credits", `${price}/mo, billed yearly`, "2.5K", "10K")];
+    expect(summarizeChange(table("$20"), table("$25")).sections).toEqual([
+      { heading: "Compare", removed: ["$20/mo, billed yearly"], added: ["$25/mo, billed yearly"] },
+    ]);
   });
 
   it("shows a price without a plan name that could be the wrong one", () => {

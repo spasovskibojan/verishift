@@ -1,7 +1,7 @@
 import type { Block } from "./canonicalize.ts";
 import { isOffer } from "./line-rules.ts";
 import { withoutMatches } from "./multiset.ts";
-import { type Line, planNamesOf, type Section, toSections } from "./page-sections.ts";
+import { type Line, planNamesOf, type Section, spellingKey, toSections } from "./page-sections.ts";
 
 export interface ChangedSection {
   heading: string;
@@ -76,7 +76,7 @@ function compareSections(before: Section[], after: Section[]): { pairs: Pair[]; 
   };
 
   pairBy(({ isHeadingOnly, heading, lines }) => JSON.stringify([isHeadingOnly, heading, lines.map(({ key }) => key).sort()]));
-  pairBy(({ isHeadingOnly, heading }) => JSON.stringify([isHeadingOnly, heading]));
+  pairBy(({ isHeadingOnly, heading }) => JSON.stringify([isHeadingOnly, spellingKey(heading)]));
   // The same text under another heading is a renamed plan. A single feature has moved to another plan instead.
   pairBy((section) => (section.isHeadingOnly ? keyOf(section) : JSON.stringify(section.lines.map(({ key }) => key))));
 
@@ -118,5 +118,5 @@ function linesOf(section: Section | null, other: Section | null): Line[] {
   if (!section) return [];
   const { heading, lines, isHeadingOnly } = section;
   const isNewHeading = !isHeadingOnly && heading !== "" && heading !== other?.heading;
-  return isNewHeading ? [{ readable: heading, key: heading }, ...lines] : lines;
+  return isNewHeading ? [{ readable: heading, key: spellingKey(heading) }, ...lines] : lines;
 }
