@@ -1,4 +1,4 @@
-import { type ChangedSection, changedLines, type ChangeSummary, hasPrice, shorten, summarizeChange, textOf } from "@verishift/core";
+import { type ChangedSection, changedLines, type ChangeSummary, hasPrice, shorten, summarizeChange, textOf, withoutControlCharacters } from "@verishift/core";
 import type { ChangedPage, DigestWeek, PendingAlert, WeekSummary } from "@verishift/db";
 import type { TelegramMessage } from "./telegram.ts";
 
@@ -83,11 +83,6 @@ function withQuote(title: string, quoted: string, footer: string, button: Telegr
     quote: { offset: title.length + 2, length: quote.length },
     button,
   };
-}
-
-// Text of other sites can hide or reverse what follows it with invisible characters.
-function withoutControlCharacters(text: string): string {
-  return text.replace(/[^\P{C}\n]/gu, "");
 }
 
 function describeChange({ sections, reordered }: ChangeSummary): string {

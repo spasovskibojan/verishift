@@ -1,17 +1,21 @@
-import { ChangeEntry } from "../components/change-entry.tsx";
-import { readHomePage } from "../lib/site-data.ts";
-import { formatTime, groupByDay } from "../lib/timeline.ts";
+import { ChangeTimeline } from "../components/change-timeline.tsx";
+import { readSiteData } from "../lib/site-data.ts";
+import { formatTime } from "../lib/timeline.ts";
+
+const LATEST = 50;
 
 export default async function HomePage() {
-  const { changes, stats } = await readHomePage();
+  const { changes, companies, stats } = await readSiteData();
+  const hasHistory = changes.some(({ isHistorical }) => isHistorical);
 
   return (
     <>
       <section className="pt-14 pb-16 sm:pt-24 sm:pb-24">
         <h1 className="display max-w-[16ch]">Pricing changes at AI companies, checked twice</h1>
         <p className="mt-6 max-w-[56ch] text-lg leading-relaxed text-quiet">
-          Verishift reads {stats.companies} pricing pages every six hours. A change is listed only when a second check, about 30
+          Verishift reads {companies.length} pricing pages every six hours. A new change is listed only when a second check, about 30
           minutes later, sees it too.
+          {hasHistory && " Older changes come from copies in the Common Crawl archive, and a person has checked each one."}
         </p>
         <p className="mt-6 text-sm text-quiet tabular-nums">
           {stats.lastRunAt && <>Last check {formatTime(stats.lastRunAt)}. </>}
@@ -23,16 +27,22 @@ export default async function HomePage() {
         <h2 id="latest" className="text-2xl font-semibold tracking-tight">
           Latest changes
         </h2>
-        {groupByDay(changes).map(({ name, changes: ofDay }) => (
-          <section key={name} className="mt-8 grid gap-x-10 gap-y-3 md:mt-10 md:grid-cols-[10rem_1fr]">
-            <h3 className="text-sm text-quiet tabular-nums md:sticky md:top-20 md:self-start md:pt-7">{name}</h3>
-            <ol className="grid gap-4">
-              {ofDay.map((change) => (
-                <ChangeEntry key={change.id} change={change} />
-              ))}
-            </ol>
-          </section>
-        ))}
+        <ChangeTimeline changes={changes.slice(0, LATEST)} />
+      </section>
+
+      <section aria-labelledby="companies" className="mt-20">
+        <h2 id="companies" className="text-2xl font-semibold tracking-tight">
+          Companies
+        </h2>
+        <ul className="mt-6 grid grid-cols-2 gap-x-6 sm:grid-cols-3 md:grid-cols-4">
+          {companies.map(({ name, slug }) => (
+            <li key={slug}>
+              <a href={`/companies/${slug}`} className="link inline-block py-2 wrap-anywhere">
+                {name}
+              </a>
+            </li>
+          ))}
+        </ul>
       </section>
     </>
   );

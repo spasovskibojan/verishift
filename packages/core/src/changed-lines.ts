@@ -4,7 +4,7 @@ import type { ChangedSection } from "./summarize-change.ts";
 // A longer line is shortened to its changed words.
 const MAX_WHOLE_LINE_LENGTH = 160;
 const MAX_LINE_LENGTH = 230;
-// Finding the lines that belong together compares each with each.
+// Finding the lines that belong together compares each with each, and a run has little CPU time.
 const MAX_COMPARED_LINES = 30;
 
 // Enough words around a difference to understand it.
@@ -28,10 +28,10 @@ export interface LineChange {
   after?: TextPart[];
 }
 
-// Every old line together with the new one that is most like it, prices first.
-export function changedLines({ removed, added }: Pick<ChangedSection, "removed" | "added">): LineChange[] {
-  const olds = pricedFirst(removed).slice(0, MAX_COMPARED_LINES);
-  const news = pricedFirst(added).slice(0, MAX_COMPARED_LINES);
+// Every old line together with the new one that is most like it, prices first. Lines over the limit are left out.
+export function changedLines({ removed, added }: Pick<ChangedSection, "removed" | "added">, maxLines = MAX_COMPARED_LINES): LineChange[] {
+  const olds = pricedFirst(removed).slice(0, maxLines);
+  const news = pricedFirst(added).slice(0, maxLines);
   const pairs = olds.map((before): { before?: string; after?: string } => {
     const match = mostAlike(before, news);
     return match === -1 ? { before } : { before, after: news.splice(match, 1)[0]! };

@@ -1,25 +1,34 @@
 import type { TextPart } from "@verishift/core";
 import type { PublicChange } from "@verishift/db";
-import { type Place, shownPlaces } from "../lib/timeline.ts";
+import { type Place, type ShownPlaces, shownPlaces } from "../lib/timeline.ts";
 
-export function ChangeEntry({ change: { company, url, details } }: { change: PublicChange }) {
-  const { places, hidden } = shownPlaces(details);
-
+export function ChangeEntry({ change: { id, company, slug, details } }: { change: PublicChange }) {
   return (
     <li className="card px-5 pt-5 pb-6 sm:px-7 sm:pt-6 sm:pb-7">
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-        <h4 className="text-xl leading-tight font-semibold tracking-tight">{company}</h4>
-        <a href={url} rel="noopener nofollow" className="link -my-2 py-2 text-sm">
-          Pricing page<span className="sr-only"> of {company}</span>
+        <h4 className="text-xl leading-tight font-semibold tracking-tight">
+          <a href={`/companies/${slug}`} className="press">
+            {company}
+          </a>
+        </h4>
+        <a href={`/changes/${id}`} className="link -my-2 py-2 text-sm">
+          Full change<span className="sr-only"> at {company}</span>
         </a>
       </div>
-      <div className="mt-5 grid gap-5">
-        {places.map((place, index) => (
-          <ChangedPlace key={index} place={place} />
-        ))}
-        {hidden > 0 && <More count={hidden} noun="place" />}
-      </div>
+      <ChangedPlaces {...shownPlaces(details)} />
     </li>
+  );
+}
+
+export function ChangedPlaces({ places, moved, hidden }: ShownPlaces) {
+  return (
+    <div className="mt-5 grid gap-5">
+      {places.map((place, index) => (
+        <ChangedPlace key={index} place={place} />
+      ))}
+      {moved.length > 0 && <p className="border-t border-line pt-5 wrap-anywhere">Same text in a new order or place: {moved.join(", ")}</p>}
+      {hidden > 0 && <More count={hidden} noun="place" />}
+    </div>
   );
 }
 
