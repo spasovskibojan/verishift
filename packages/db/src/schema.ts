@@ -21,7 +21,7 @@ const counter = (name: string) => integer(name).notNull().default(0);
 
 export const sourceKind = pgEnum("source_kind", ["pricing", "changelog", "releases"]);
 export const sourceStatus = pgEnum("source_status", ["active", "unstable", "blocked", "dead"]);
-export const snapshotOrigin = pgEnum("snapshot_origin", ["live", "wayback"]);
+export const snapshotOrigin = pgEnum("snapshot_origin", ["live", "wayback", "commoncrawl"]);
 export const changeState = pgEnum("change_state", [
   "candidate",
   "confirmed",
