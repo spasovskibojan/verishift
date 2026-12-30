@@ -19,7 +19,7 @@ export async function generateStaticParams() {
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const change = await changeOf(params);
   return {
-    title: `${change.company} pricing change`,
+    title: `What changed at ${change.company}`,
     description: `What changed on the pricing page of ${change.company}. ${dayOf(change)}.`,
   };
 }

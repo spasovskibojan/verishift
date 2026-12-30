@@ -11,11 +11,11 @@ export default async function HomePage() {
   return (
     <>
       <section className="pt-14 pb-16 sm:pt-24 sm:pb-24">
-        <h1 className="display max-w-[16ch]">Pricing changes at AI companies, checked twice</h1>
+        <h1 className="display max-w-[16ch]">What AI companies change, with proof</h1>
         <p className="mt-6 max-w-[56ch] text-lg leading-relaxed text-quiet">
-          Verishift reads {companies.length} pricing pages every six hours. A new change is listed only when a second check, about 30
-          minutes later, sees it too.
-          {hasHistory && " Older changes come from copies in the Common Crawl archive, and a person has checked each one."}
+          Verishift reads {companies.length} pricing pages every six hours and lists what is different: prices, plans, limits, features
+          and AI models. A new change is listed only when a second check, about 30 minutes later, sees it too.
+          {hasHistory && " Older changes come from copies in the Common Crawl archive. Two separate AI reviews agreed on each one."}
         </p>
         <p className="mt-6 text-sm text-quiet tabular-nums">
           {stats.lastRunAt && <>Last check {formatTime(stats.lastRunAt)}. </>}

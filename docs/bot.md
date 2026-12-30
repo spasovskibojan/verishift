@@ -1,6 +1,6 @@
 # VerishiftBot
 
-VerishiftBot is the crawler of [Verishift](https://github.com/spasovskibojan/verishift), a small independent project that tracks how AI companies change their public pricing.
+VerishiftBot is the crawler of [Verishift](https://github.com/spasovskibojan/verishift), a small independent project that tracks what AI companies change on their public pricing pages.
 
 It identifies itself as:
 

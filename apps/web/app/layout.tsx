@@ -5,8 +5,8 @@ import "./globals.css";
 const BOT_PAGE = "https://github.com/spasovskibojan/verishift/blob/main/docs/bot.md";
 
 export const metadata: Metadata = {
-  title: { default: "Verishift: pricing changes at AI companies", template: "%s · Verishift" },
-  description: "Changes on the pricing pages of AI companies, each one seen by two checks before it is listed.",
+  title: { default: "Verishift: what AI companies change", template: "%s · Verishift" },
+  description: "Changes in prices, plans, limits, features and AI models on the pricing pages of AI companies, each one with its proof.",
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {

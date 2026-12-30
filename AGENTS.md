@@ -1,6 +1,6 @@
 # Verishift
 
-Checks the pricing pages and changelogs of AI companies and reports only verified changes, each with proof (before/after snapshot, exact numbers, source link).
+Tells what AI companies change on their own websites (prices, plans, limits, features, AI models, support, announcements, direction) and reports only verified changes, each with proof (before/after snapshot, exact numbers, source link).
 
 ## How to work
 - Stack: TypeScript strict, pnpm workspace (`apps/worker`, `apps/web`, `packages/core`, `packages/db`), Cloudflare Workers (cron), Neon Postgres + Drizzle, Next.js as static files on Cloudflare, Vitest.

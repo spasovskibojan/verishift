@@ -25,13 +25,14 @@ export async function generateStaticParams() {
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { name } = await companyOf(params);
-  return { title: `${name} pricing changes`, description: `What changed on the pricing page of ${name}, and when.` };
+  return { title: `What changed at ${name}`, description: `Prices, plans, limits, features and AI models that changed on the pricing page of ${name}, and when.` };
 }
 
 export default async function CompanyPage({ params }: Props) {
   const { name, slug, url, status, followedSince } = await companyOf(params);
   const { changes, stats } = await readSiteData();
   const own = changes.filter((change) => change.slug === slug);
+  const hasHistory = own.some(({ isHistorical }) => isHistorical);
 
   return (
     <>
@@ -56,6 +57,11 @@ export default async function CompanyPage({ params }: Props) {
         ) : (
           <p className="mt-6 text-quiet">No important change since {formatDay(followedSince)}.</p>
         )}
+        <p className="mt-6 max-w-[56ch] text-sm text-quiet">
+          {hasHistory
+            ? `Changes from before ${formatDay(followedSince)} come from archive copies taken weeks or months apart, so some are missing.`
+            : "No checked older changes yet."}
+        </p>
       </section>
     </>
   );
