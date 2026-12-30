@@ -12,7 +12,7 @@ export interface SavedHistory {
 
 // Saves the history of one page in one transaction and returns how many rows are different now. Safe to run again: a
 // version that is already there stays as it is, also when our own checks saved it, and a change keeps its id. The
-// verdict of a person stays only while the change shows the same lines. No alert is written.
+// verdict stays only while the change shows the same lines. No alert is written.
 // Needs the right to delete, so it runs as the owner of the database.
 export async function saveHistory(
   db: HttpDatabase,

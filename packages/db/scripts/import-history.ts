@@ -1,5 +1,5 @@
 // Imports the old copies in data/archive. A rerun writes only what is different. No imported change is public
-// before a person has checked it.
+// before it has a verdict (save-verdicts.ts).
 // Run: node scripts/import-history.ts [--prod] [slug …]
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
