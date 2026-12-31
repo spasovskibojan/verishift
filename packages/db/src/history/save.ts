@@ -54,6 +54,7 @@ export async function saveHistory(
         details = excluded.details,
         is_important = CASE WHEN changes.details = excluded.details THEN changes.is_important END,
         sentence = CASE WHEN changes.details = excluded.details THEN changes.sentence END,
+        highlights = CASE WHEN changes.details = excluded.details THEN changes.highlights ELSE '[]'::jsonb END,
         is_minor = changes.details = excluded.details AND changes.is_minor
       WHERE (changes.prev_snapshot_id, changes.new_snapshot_id, changes.previous_seen_at, changes.changed_blocks, changes.details)
         IS DISTINCT FROM (excluded.prev_snapshot_id, excluded.new_snapshot_id, excluded.previous_seen_at, excluded.changed_blocks, excluded.details)

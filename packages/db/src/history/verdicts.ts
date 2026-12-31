@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { CHANGE_TYPES, type Highlight } from "../schema.ts";
 
 // Whether an old change is worth showing.
 export interface Verdict {
@@ -7,6 +8,7 @@ export interface Verdict {
   isImportant: boolean;
   // Missing in verdicts that were saved before there were sentences.
   sentence?: string;
+  highlights?: Highlight[];
   isMinor?: boolean;
 }
 
@@ -19,10 +21,11 @@ const HEADING = /^#{1,6} /;
 const CHANGE = /^<!-- (?<company>[a-z0-9-]+) (?<occurredAt>\d{4}-\d\d-\d\dT[\d:.]+Z) -->$/;
 const ANSWER = /^Verdict:(?<answer>.*)$/;
 const SENTENCE = /^Sentence:(?<sentence>.*)$/;
+const HIGHLIGHT = /^- (?<label>\p{L}+): (?<text>.+)$/u;
 const SMALL_CHANGE = /^Small change: yes$/i;
 
-// Reads the file with the answers. An empty answer is no verdict, and an unknown one stops everything. A sentence and
-// "Small change: yes" stand under the verdict they belong to.
+// Reads the file with the answers. An empty answer is no verdict, and an unknown one stops everything. A sentence,
+// its list ("- Feature: ...") and "Small change: yes" stand under the verdict they belong to.
 export function parseVerdicts(markdown: string): Verdict[] {
   const verdicts: Verdict[] = [];
   let change: { company: string; occurredAt: string } | null = null;
@@ -44,6 +47,12 @@ export function parseVerdicts(markdown: string): Verdict[] {
       continue;
     }
 
+    const highlight = verdict && HIGHLIGHT.exec(line)?.groups;
+    if (verdict && highlight) {
+      (verdict.highlights ??= []).push({ type: changeTypeOf(highlight.label!), text: highlight.text!.trim() });
+      continue;
+    }
+
     const answer = ANSWER.exec(line)?.groups?.answer?.trim().toLowerCase();
     if (!answer) continue;
     if (!change) throw new Error(`No change belongs to "${line}"`);
@@ -52,6 +61,12 @@ export function parseVerdicts(markdown: string): Verdict[] {
     verdicts.push(verdict);
   }
   return verdicts;
+}
+
+function changeTypeOf(label: string): Highlight["type"] {
+  const type = CHANGE_TYPES.find((name) => name === label.toLowerCase());
+  if (!type) throw new Error(`"${label}" is not a type of change`);
+  return type;
 }
 
 // The same for the same details: jsonb does not keep the order of the keys.

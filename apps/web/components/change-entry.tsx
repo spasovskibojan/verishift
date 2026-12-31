@@ -1,9 +1,10 @@
 import type { TextPart } from "@verishift/core";
 import type { PublicChange } from "@verishift/db";
+import { ChangeSummary } from "./change-summary.tsx";
 import { type Place, type ShownPlaces, shownPlaces } from "../lib/timeline.ts";
 
 export function ChangeEntry({ change }: { change: PublicChange }) {
-  const { id, company, slug, details, sentence, isMinor } = change;
+  const { id, company, slug, details, sentence, highlights, isMinor } = change;
   if (isMinor) return <MinorEntry change={change} />;
   return (
     <li className="card px-5 pt-5 pb-6 sm:px-7 sm:pt-6 sm:pb-7">
@@ -17,8 +18,8 @@ export function ChangeEntry({ change }: { change: PublicChange }) {
           Full change<span className="sr-only"> at {company}</span>
         </a>
       </div>
-      {sentence && <p className="mt-3 max-w-[60ch] text-lg leading-snug wrap-anywhere">{sentence}</p>}
-      <ChangedPlaces {...shownPlaces(details)} />
+      {/* The single lines can mislead without the sentence, and they are all on the page of the change. */}
+      {sentence ? <ChangeSummary sentence={sentence} highlights={highlights} /> : <ChangedPlaces {...shownPlaces(details)} />}
     </li>
   );
 }

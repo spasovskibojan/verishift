@@ -1,6 +1,6 @@
 import { and, desc, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import type { Database } from "./lease.ts";
-import { type ChangeDetails, changes, companies, runs, sources, type sourceStatus } from "./schema.ts";
+import { type ChangeDetails, changes, companies, type Highlight, runs, sources, type sourceStatus } from "./schema.ts";
 
 export interface PublicChange {
   id: number;
@@ -17,6 +17,7 @@ export interface PublicChange {
   details: ChangeDetails;
   // What changed in one checked sentence, when there is one.
   sentence: string | null;
+  highlights: Highlight[];
   isMinor: boolean;
 }
 
@@ -54,6 +55,7 @@ export async function readPublicChanges(db: Database): Promise<PublicChange[]> {
       firstSeenAt: changes.createdAt,
       details: changes.details,
       sentence: changes.sentence,
+      highlights: changes.highlights,
       isMinor: changes.isMinor,
     })
     .from(changes)

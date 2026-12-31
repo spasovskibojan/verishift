@@ -50,6 +50,13 @@
       "when": 1798714460769,
       "tag": "0006_add_sentence",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1798715595811,
+      "tag": "0007_add_highlights",
+      "breakpoints": true
     }
   ]
 }

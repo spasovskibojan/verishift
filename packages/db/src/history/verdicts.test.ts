@@ -20,6 +20,14 @@ describe("parseVerdicts", () => {
       { company: "beta", occurredAt: AT, isImportant: true },
     ]);
   });
+  it("reads the list under a sentence and stops at an unknown label", () => {
+    const [verdict] = parseVerdicts(`${entry("acme", " yes")}Sentence: Pro costs $25.\n- Feature: SSO is new.\n- Model: Two: new names.`);
+    expect(verdict!.highlights).toEqual([{ type: "feature", text: "SSO is new." }, { type: "model", text: "Two: new names." }]);
+    expect(() => parseVerdicts(`${entry("acme", " yes")}- Rumour: SSO is new.`)).toThrow('"Rumour" is not a type of change');
+  });
+  it("ignores a list that stands above the verdict", () => {
+    expect(parseVerdicts(`<!-- acme ${AT} -->\n- Feature: SSO\nVerdict: yes`)).toEqual([{ company: "acme", occurredAt: AT, isImportant: true }]);
+  });
   it("never gives a sentence to another change", () => {
     expect(() => parseVerdicts(`${entry("acme", " yes")}\n### 2. Beta\nSentence: Pro costs $25.`)).toThrow("No verdict stands above");
     expect(() => parseVerdicts(`${entry("acme", " ")}Sentence: Pro costs $25.`)).toThrow("No verdict stands above");

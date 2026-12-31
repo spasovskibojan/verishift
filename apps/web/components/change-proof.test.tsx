@@ -17,6 +17,7 @@ const change = (changed: Partial<PublicChange> = {}): PublicChange => ({
   firstSeenAt: new Date("2026-12-26T14:00:00Z"),
   details: { sections: [{ heading: "Pro", removed: ["$20 per user"], added: ["$25 per user"] }], reordered: [] },
   sentence: null,
+  highlights: [],
   isMinor: false,
   ...changed,
 });
@@ -26,10 +27,18 @@ describe("the sentence of a change", () => {
   const timelineOf = (...changes: PublicChange[]) => renderToStaticMarkup(<ChangeTimeline changes={changes} />);
   const sentence = "Pro costs $25 per user, up from $20.";
 
-  it("stands above the lines on every page", () => {
-    for (const html of [proofOf({ sentence }), timelineOf(change({ sentence }))]) {
-      expect(html.indexOf(sentence)).toBeGreaterThan(-1);
-      expect(html.indexOf(sentence)).toBeLessThan(html.indexOf("Removed"));
+  it("stands above the lines on the page of the change and replaces them in a list", () => {
+    expect(proofOf({ sentence }).indexOf(sentence)).toBeGreaterThan(-1);
+    expect(proofOf({ sentence }).indexOf(sentence)).toBeLessThan(proofOf({ sentence }).indexOf("Removed"));
+    expect(timelineOf(change({ sentence }))).toContain(sentence);
+    expect(timelineOf(change({ sentence }))).not.toContain("Removed");
+  });
+
+  it("is followed by the other changes with their labels", () => {
+    const highlights = [{ type: "model" as const, text: "GPT-9 is new." }, { type: "offer" as const, text: ATTACKS[1]! }];
+    for (const html of [proofOf({ sentence, highlights }), timelineOf(change({ sentence, highlights }))]) {
+      expect(html).toMatch(/Model<.*GPT-9 is new\..*Offer</);
+      expect(html).not.toContain("<img");
     }
   });
 

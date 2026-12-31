@@ -32,7 +32,13 @@ async function loadSiteData(): Promise<SiteData> {
   const [changes, companies, stats] = await Promise.all([readPublicChanges(db), readPublicCompanies(db), readSiteStats(db)]);
   // An empty site must never replace a good one.
   if (changes.length === 0 || companies.length === 0) throw new Error("The database has nothing to show, so the site is not built");
-  return { changes: changes.map((change) => ({ ...change, details: readable(change.details), sentence: change.sentence && withoutControlCharacters(change.sentence) })), companies, stats };
+  const readableChanges = changes.map((change) => ({
+    ...change,
+    details: readable(change.details),
+    sentence: change.sentence && withoutControlCharacters(change.sentence),
+    highlights: change.highlights.map(({ type, text }) => ({ type, text: withoutControlCharacters(text) })),
+  }));
+  return { changes: readableChanges, companies, stats };
 }
 
 function readable({ sections, reordered, claims = [] }: ChangeDetails): ChangeDetails {

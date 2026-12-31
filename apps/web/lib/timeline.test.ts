@@ -12,6 +12,7 @@ const change = (date: string) => ({
   firstSeenAt: new Date(date),
   details: { sections: [], reordered: [] },
   sentence: null,
+  highlights: [],
   isMinor: false,
 });
 const section = (heading: string, removed: string[] = ["$20"], added: string[] = ["$25"]) => ({ heading, removed, added });

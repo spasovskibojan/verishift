@@ -40,6 +40,13 @@ export const alertKind = pgEnum("alert_kind", [
 export const alertStatus = pgEnum("alert_status", ["pending", "sent", "skipped"]);
 export const runStatus = pgEnum("run_status", ["running", "succeeded", "failed"]);
 
+export const CHANGE_TYPES = ["price", "offer", "plan", "limit", "feature", "model", "support", "terms", "announcement", "direction"] as const;
+
+export interface Highlight {
+  type: (typeof CHANGE_TYPES)[number];
+  text: string;
+}
+
 // What the website shows of a change: the old and the new lines and what they mean for the prices, without the rest of the page.
 export type ChangeDetails = Pick<ChangeSummary, "sections" | "reordered" | "claims">;
 
@@ -119,6 +126,8 @@ export const changes = pgTable(
     isImportant: boolean("is_important"),
     // What changed, in one checked sentence. Null until there is one: then only the lines are shown.
     sentence: text("sentence"),
+    // The other things that changed, most important first.
+    highlights: jsonb("highlights").$type<Highlight[]>().notNull().default([]),
     // Real, but worth less attention, such as a new number of integrations. The website shows it smaller.
     isMinor: boolean("is_minor").notNull().default(false),
     // When an imported old change happened. Null for a change that we saw ourselves.

@@ -78,12 +78,12 @@ describe.skipIf(!devUrl)("saving history on Neon dev", { timeout: 60_000 }, () =
     const save = (fields: Partial<OldChange>) => saveHistory(db, sourceId, { ...full, changes: [{ ...change!, ...fields }] });
     await save({});
     const id = (await readChanges())[0]!.id;
-    await db.update(changes).set({ isImportant: true, sentence: "Pro costs more.", isMinor: true }).where(eq(changes.id, id));
+    await db.update(changes).set({ isImportant: true, sentence: "Pro costs more.", highlights: [{ type: "feature", text: "SSO" }], isMinor: true }).where(eq(changes.id, id));
 
     await save({ changedBlocks: ["other"] });
-    expect(await readChanges()).toMatchObject([{ id, isImportant: true, sentence: "Pro costs more.", isMinor: true, changedBlocks: ["other"] }]);
+    expect(await readChanges()).toMatchObject([{ id, isImportant: true, sentence: "Pro costs more.", highlights: [{ type: "feature", text: "SSO" }], isMinor: true, changedBlocks: ["other"] }]);
     await save({ details: { sections: [], reordered: ["Pro"] } });
-    expect(await readChanges()).toMatchObject([{ id, isImportant: null, sentence: null, isMinor: false, details: { sections: [], reordered: ["Pro"] } }]);
+    expect(await readChanges()).toMatchObject([{ id, isImportant: null, sentence: null, highlights: [], isMinor: false, details: { sections: [], reordered: ["Pro"] } }]);
   });
 
   it("never changes a version of our own checks", async () => {

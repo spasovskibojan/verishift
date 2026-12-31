@@ -17,7 +17,7 @@ const target = options.prod ? "prod" : "dev";
 
 const db = connect(databaseUrl(target));
 const rows = await db
-  .select({ id: changes.id, company: companies.slug, occurredAt: changes.occurredAt, details: changes.details, isImportant: changes.isImportant, sentence: changes.sentence, isMinor: changes.isMinor })
+  .select({ id: changes.id, company: companies.slug, occurredAt: changes.occurredAt, details: changes.details, isImportant: changes.isImportant, sentence: changes.sentence, highlights: changes.highlights, isMinor: changes.isMinor })
   .from(changes)
   .innerJoin(sources, eq(sources.id, changes.sourceId))
   .innerJoin(companies, eq(companies.id, sources.companyId))
@@ -37,14 +37,15 @@ if (options.from) {
 
 const outdated: string[] = [];
 let saved = 0;
-for (const { company, occurredAt, isImportant, sentence = null, isMinor = false, detailsHash } of verdicts) {
+for (const { company, occurredAt, isImportant, sentence = null, highlights = [], isMinor = false, detailsHash } of verdicts) {
   const change = changeOf.get(`${company} ${occurredAt}`);
   if (!change || hashOfDetails(change.details) !== detailsHash) {
     outdated.push(`${company} ${occurredAt}`);
     continue;
   }
-  if (change.isImportant === isImportant && change.sentence === sentence && change.isMinor === isMinor) continue;
-  await db.update(changes).set({ isImportant, sentence, isMinor }).where(and(eq(changes.id, change.id), eq(changes.state, "historical")));
+  const isSame = change.isImportant === isImportant && change.sentence === sentence && change.isMinor === isMinor;
+  if (isSame && hashOfDetails(change.highlights) === hashOfDetails(highlights)) continue;
+  await db.update(changes).set({ isImportant, sentence, highlights, isMinor }).where(and(eq(changes.id, change.id), eq(changes.state, "historical")));
   saved++;
 }
 console.log({ target, verdicts: verdicts.length, saved, public: verdicts.filter(({ isImportant }) => isImportant).length });
