@@ -2,6 +2,13 @@
 
 Every fixed bug has a test, so it can't come back unnoticed.
 
+## A moved line break looked like a price change (31 Dec 2026, seen on the live site)
+- **Symptom:** a company redesigned its page and kept its prices, but the site showed "Before $590 per workspace / year, After per workspace / year".
+- **Cause:** lines were compared one by one. The old page had the price and its period on one line, the new one on two, with a "Popular" badge between them.
+- **Fix:** neighbouring lines that make up one line of the other version are no change (`packages/core/src/line-breaks.ts`).
+- **Tests:** `finds nothing when a price and its period are split into two lines` and the other tests of `moved line breaks`.
+- **Still open:** reworded menu texts above the first heading can count as a change of the page.
+
 ## Prices under the wrong plan (29 Dec 2026, stress test)
 - **Symptom:** none yet. The extractor read "$20" as the price of a free plan, and "Additional: starts at $1/month" as the price of a paid plan. A change of these numbers could have become a wrong claim.
 - **Cause:** a price goes to the last plan name above it. The word "Additional" was missed because the page sticks it to the next word.

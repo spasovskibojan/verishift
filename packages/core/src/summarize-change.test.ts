@@ -205,6 +205,38 @@ describe("describeChange", () => {
   });
 });
 
+describe("summarizeChange: moved line breaks", () => {
+  it("finds nothing when a price and its period are split into two lines", () => {
+    const before = [block("Team", "$159per workspace / year", "SSO")];
+    const after = [block("Team", "$159", "per workspace / year", "SSO")];
+    expect(summarizeChange(before, after)).toEqual({ isImportant: false, sections: [], reordered: [] });
+    expect(summarizeChange(after, before)).toEqual({ isImportant: false, sections: [], reordered: [] });
+  });
+
+  it("finds nothing when a badge moves behind the price at the same time", () => {
+    const before = [block("Pro", "Popular", "$59per workspace / year", "SSO")];
+    const after = [block("Pro", "$59Popular", "per workspace / year", "SSO")];
+    expect(summarizeChange(before, after).isImportant).toBe(false);
+    expect(summarizeChange(after, before).isImportant).toBe(false);
+  });
+
+  it("shows only the badge when a plan gets one", () => {
+    const before = [block("Pro", "$59per workspace / year")];
+    const after = [block("Pro", "$59Popular", "per workspace / year")];
+    expect(summarizeChange(before, after).sections).toEqual([{ heading: "Pro", removed: [], added: ["Popular"] }]);
+  });
+
+  it.each([
+    ["another price", ["$59per workspace / year"], ["$69", "per workspace / year"]],
+    ["another period", ["$59per workspace / year"], ["$59", "per workspace / month"]],
+    ["two swapped prices", ["$20 monthly", "$30 yearly"], ["$30", "monthly", "$20", "yearly"]],
+    ["a number cut in two", ["$590"], ["$5", "90"]],
+    ["parts that are not next to each other", ["$59per seat"], ["$59", "SSO", "per seat"]],
+  ])("still reports %s", (_name, before, after) => {
+    expect(summarizeChange([block("Pro", ...before)], [block("Pro", ...after)]).isImportant).toBe(true);
+  });
+});
+
 describe("summarizeChange: any page", () => {
   // The same numbers on every run, so a failure can be repeated.
   const random = (seed: number) => () => (seed = (seed * 48_271) % 2_147_483_647) / 2_147_483_647;

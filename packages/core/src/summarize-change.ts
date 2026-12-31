@@ -1,5 +1,6 @@
 import type { Block } from "./canonicalize.ts";
 import { extractClaims, type PriceClaim } from "./extract/regex.ts";
+import { withoutMovedLineBreaks } from "./line-breaks.ts";
 import { isOffer } from "./line-rules.ts";
 import { withoutMatches } from "./multiset.ts";
 import { type Line, planNamesOf, type Section, spellingKey, toSections } from "./page-sections.ts";
@@ -142,7 +143,10 @@ function compareLines({ before, after }: Pair): { removed: Line[]; added: Line[]
     const changed = new Set(own);
     return JSON.stringify(lines.filter((line) => !changed.has(line)).map(lineKeyOf));
   };
-  return { removed, added, isReordered: sharedKeys(oldLines, removed) !== sharedKeys(newLines, added) };
+  return {
+    ...withoutMovedLineBreaks({ lines: oldLines, changed: removed }, { lines: newLines, changed: added }),
+    isReordered: sharedKeys(oldLines, removed) !== sharedKeys(newLines, added),
+  };
 }
 
 // The heading is a line too when the other version doesn't have it: a plan appeared, went away or got a new name.
