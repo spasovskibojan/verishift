@@ -12,7 +12,7 @@ export interface SavedHistory {
 
 // Saves the history of one page in one transaction and returns how many rows are different now. Safe to run again: a
 // version that is already there stays as it is, also when our own checks saved it, and a change keeps its id. The
-// verdict stays only while the change shows the same lines. No alert is written.
+// verdict and the sentence stay only while the change shows the same lines. No alert is written.
 // Needs the right to delete, so it runs as the owner of the database.
 export async function saveHistory(
   db: HttpDatabase,
@@ -52,7 +52,9 @@ export async function saveHistory(
         previous_seen_at = excluded.previous_seen_at,
         changed_blocks = excluded.changed_blocks,
         details = excluded.details,
-        is_important = CASE WHEN changes.details = excluded.details THEN changes.is_important END
+        is_important = CASE WHEN changes.details = excluded.details THEN changes.is_important END,
+        sentence = CASE WHEN changes.details = excluded.details THEN changes.sentence END,
+        is_minor = changes.details = excluded.details AND changes.is_minor
       WHERE (changes.prev_snapshot_id, changes.new_snapshot_id, changes.previous_seen_at, changes.changed_blocks, changes.details)
         IS DISTINCT FROM (excluded.prev_snapshot_id, excluded.new_snapshot_id, excluded.previous_seen_at, excluded.changed_blocks, excluded.details)
       RETURNING id

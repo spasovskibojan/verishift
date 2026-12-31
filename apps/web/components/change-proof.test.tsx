@@ -16,9 +16,35 @@ const change = (changed: Partial<PublicChange> = {}): PublicChange => ({
   previousSeenAt: new Date("2026-12-26T08:00:00Z"),
   firstSeenAt: new Date("2026-12-26T14:00:00Z"),
   details: { sections: [{ heading: "Pro", removed: ["$20 per user"], added: ["$25 per user"] }], reordered: [] },
+  sentence: null,
+  isMinor: false,
   ...changed,
 });
 const proofOf = (changed?: Partial<PublicChange>) => renderToStaticMarkup(<ChangeProof change={change(changed)} />);
+
+describe("the sentence of a change", () => {
+  const timelineOf = (...changes: PublicChange[]) => renderToStaticMarkup(<ChangeTimeline changes={changes} />);
+  const sentence = "Pro costs $25 per user, up from $20.";
+
+  it("stands above the lines on every page", () => {
+    for (const html of [proofOf({ sentence }), timelineOf(change({ sentence }))]) {
+      expect(html.indexOf(sentence)).toBeGreaterThan(-1);
+      expect(html.indexOf(sentence)).toBeLessThan(html.indexOf("Removed"));
+    }
+  });
+
+  it("is escaped", () => {
+    for (const isMinor of [false, true]) expect(timelineOf(change({ sentence: ATTACKS[1]!, isMinor }))).not.toContain("<img");
+    expect(proofOf({ sentence: ATTACKS[1]! })).not.toContain("<img");
+  });
+
+  it("puts a small change after the others of the day, without its lines", () => {
+    const html = timelineOf(change({ id: 1, isMinor: true, sentence }), change({ id: 2 }));
+    expect(html.indexOf("/changes/2")).toBeLessThan(html.indexOf("/changes/1"));
+    expect(html.match(/Removed/g)).toHaveLength(1);
+    expect(timelineOf(change({ isMinor: true }))).toContain("Removed");
+  });
+});
 
 describe("ChangeProof", () => {
   it("shows both versions, the three times and the source", () => {

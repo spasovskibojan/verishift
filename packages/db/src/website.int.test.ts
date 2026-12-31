@@ -43,7 +43,7 @@ describe.skipIf(!devUrl)("the data of the website on Neon dev", { timeout: 60_00
   it("shows only important changes that are certain, newest first", () =>
     inTransaction(async (tx) => {
       const { name, url } = await addCompany(tx, [
-        confirmed,
+        { ...confirmed, sentence: "Pro costs more.", isMinor: true },
         { ...confirmed, state: "historical", confirmedAt: null, occurredAt: new Date("2026-05-01T00:00:00Z") },
         { ...confirmed, state: "extracted", confirmedAt: new Date("2026-12-26T10:00:00Z") },
         { ...confirmed, isImportant: false },
@@ -55,7 +55,8 @@ describe.skipIf(!devUrl)("the data of the website on Neon dev", { timeout: 60_00
       expect(shown.map(({ date }) => date.toISOString())).toEqual(["2026-12-26T10:00:00.000Z", "2026-12-25T10:00:00.000Z", "2026-05-01T00:00:00.000Z"]);
       expect(shown.map(({ isHistorical }) => isHistorical)).toEqual([false, false, true]);
       const dates = { date: confirmed.confirmedAt, previousSeenAt: confirmed.previousSeenAt, firstSeenAt: expect.any(Date) };
-      expect(shown[1]).toEqual({ id: expect.any(Number), company: name, slug: name, url, isHistorical: false, ...dates, details });
+      expect(shown[1]).toEqual({ id: expect.any(Number), company: name, slug: name, url, isHistorical: false, ...dates, details, sentence: "Pro costs more.", isMinor: true });
+      expect(shown[0]).toMatchObject({ sentence: null, isMinor: false });
     }));
 
   it("never shows our test page or a hidden company", () =>

@@ -117,6 +117,10 @@ export const changes = pgTable(
     details: jsonb("details").$type<ChangeDetails>(),
     // Null until the alert is processed, or when the two texts could not be compared. Unimportant changes stay out of the alerts and off the website.
     isImportant: boolean("is_important"),
+    // What changed, in one checked sentence. Null until there is one: then only the lines are shown.
+    sentence: text("sentence"),
+    // Real, but worth less attention, such as a new number of integrations. The website shows it smaller.
+    isMinor: boolean("is_minor").notNull().default(false),
     // When an imported old change happened. Null for a change that we saw ourselves.
     occurredAt: tz("occurred_at"),
     // When the second check saw the change too.

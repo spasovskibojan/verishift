@@ -2,7 +2,9 @@ import type { TextPart } from "@verishift/core";
 import type { PublicChange } from "@verishift/db";
 import { type Place, type ShownPlaces, shownPlaces } from "../lib/timeline.ts";
 
-export function ChangeEntry({ change: { id, company, slug, details } }: { change: PublicChange }) {
+export function ChangeEntry({ change }: { change: PublicChange }) {
+  const { id, company, slug, details, sentence, isMinor } = change;
+  if (isMinor) return <MinorEntry change={change} />;
   return (
     <li className="card px-5 pt-5 pb-6 sm:px-7 sm:pt-6 sm:pb-7">
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
@@ -15,7 +17,28 @@ export function ChangeEntry({ change: { id, company, slug, details } }: { change
           Full change<span className="sr-only"> at {company}</span>
         </a>
       </div>
+      {sentence && <p className="mt-3 max-w-[60ch] text-lg leading-snug wrap-anywhere">{sentence}</p>}
       <ChangedPlaces {...shownPlaces(details)} />
+    </li>
+  );
+}
+
+// Without a card and in small text, so the eye goes to the important changes first.
+function MinorEntry({ change: { id, company, slug, details, sentence } }: { change: PublicChange }) {
+  return (
+    <li className="px-5 py-2 text-sm text-quiet sm:px-7">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+        <h4 className="font-medium">
+          <a href={`/companies/${slug}`} className="press">
+            {company}
+          </a>
+          <span className="font-normal"> · Small change</span>
+        </h4>
+        <a href={`/changes/${id}`} className="link -my-2 py-2">
+          Full change<span className="sr-only"> at {company}</span>
+        </a>
+      </div>
+      {sentence ? <p className="mt-1 max-w-[60ch] wrap-anywhere">{sentence}</p> : <ChangedPlaces {...shownPlaces(details)} />}
     </li>
   );
 }

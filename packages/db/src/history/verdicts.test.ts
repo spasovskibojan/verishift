@@ -14,6 +14,16 @@ describe("parseVerdicts", () => {
   it("reads a file with Windows line ends", () => {
     expect(parseVerdicts(entry("acme", " yes").replaceAll("\n", "\r\n"))).toHaveLength(1);
   });
+  it("reads the sentence and the mark of a small change", () => {
+    expect(parseVerdicts(`${entry("acme", " yes")}Sentence: Pro costs $25.\nSmall change: yes\n${entry("beta", " yes")}`)).toEqual([
+      { company: "acme", occurredAt: AT, isImportant: true, sentence: "Pro costs $25.", isMinor: true },
+      { company: "beta", occurredAt: AT, isImportant: true },
+    ]);
+  });
+  it("never gives a sentence to another change", () => {
+    expect(() => parseVerdicts(`${entry("acme", " yes")}\n### 2. Beta\nSentence: Pro costs $25.`)).toThrow("No verdict stands above");
+    expect(() => parseVerdicts(`${entry("acme", " ")}Sentence: Pro costs $25.`)).toThrow("No verdict stands above");
+  });
   it("stops at an answer that is not yes or no", () => {
     expect(() => parseVerdicts(entry("acme", " maybe"))).toThrow('"maybe" is not yes or no');
   });

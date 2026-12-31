@@ -4,11 +4,12 @@ import { ChangedPlaces } from "./change-entry.tsx";
 
 // Everything we know about one change: when we saw both versions, where, and every line that is different.
 export function ChangeProof({ change }: { change: PublicChange }) {
-  const { company, slug, url, details } = change;
+  const { company, slug, url, details, sentence } = change;
 
   return (
     <article className="pt-14 sm:pt-20">
       <h1 className="display wrap-anywhere">{company} changed its pricing page</h1>
+      {sentence && <p className="mt-6 max-w-[56ch] text-lg leading-relaxed wrap-anywhere">{sentence}</p>}
       <dl className="mt-8 grid gap-x-10 gap-y-4 sm:grid-cols-3">
         {datesOf(change).map(({ label, value }) => (
           <div key={label}>

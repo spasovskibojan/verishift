@@ -15,6 +15,9 @@ export interface PublicChange {
   // When our first check saw the new version. Says nothing about a historical change.
   firstSeenAt: Date;
   details: ChangeDetails;
+  // What changed in one checked sentence, when there is one.
+  sentence: string | null;
+  isMinor: boolean;
 }
 
 export interface PublicCompany {
@@ -50,6 +53,8 @@ export async function readPublicChanges(db: Database): Promise<PublicChange[]> {
       previousSeenAt: changes.previousSeenAt,
       firstSeenAt: changes.createdAt,
       details: changes.details,
+      sentence: changes.sentence,
+      isMinor: changes.isMinor,
     })
     .from(changes)
     .innerJoin(sources, eq(sources.id, changes.sourceId))

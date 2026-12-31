@@ -5,6 +5,9 @@ export interface Verdict {
   company: string;
   occurredAt: string;
   isImportant: boolean;
+  // Missing in verdicts that were saved before there were sentences.
+  sentence?: string;
+  isMinor?: boolean;
 }
 
 // The hash of the details that were judged. A verdict counts only for these.
@@ -15,21 +18,38 @@ export interface SavedVerdict extends Verdict {
 const HEADING = /^#{1,6} /;
 const CHANGE = /^<!-- (?<company>[a-z0-9-]+) (?<occurredAt>\d{4}-\d\d-\d\dT[\d:.]+Z) -->$/;
 const ANSWER = /^Verdict:(?<answer>.*)$/;
+const SENTENCE = /^Sentence:(?<sentence>.*)$/;
+const SMALL_CHANGE = /^Small change: yes$/i;
 
-// Reads the file with the answers. An empty answer is no verdict, and an unknown one stops everything.
+// Reads the file with the answers. An empty answer is no verdict, and an unknown one stops everything. A sentence and
+// "Small change: yes" stand under the verdict they belong to.
 export function parseVerdicts(markdown: string): Verdict[] {
   const verdicts: Verdict[] = [];
   let change: { company: string; occurredAt: string } | null = null;
+  let verdict: Verdict | null = null;
   for (const line of markdown.split(/\r?\n/)) {
-    if (HEADING.test(line)) change = null;
+    if (HEADING.test(line)) change = verdict = null;
     const { company, occurredAt } = CHANGE.exec(line)?.groups ?? {};
-    if (company && occurredAt) change = { company, occurredAt };
+    if (company && occurredAt) {
+      change = { company, occurredAt };
+      verdict = null;
+    }
+
+    const sentence = SENTENCE.exec(line)?.groups?.sentence?.trim();
+    const isMinor = SMALL_CHANGE.test(line);
+    if (sentence || isMinor) {
+      if (!verdict) throw new Error(`No verdict stands above "${line}"`);
+      if (sentence) verdict.sentence = sentence;
+      if (isMinor) verdict.isMinor = true;
+      continue;
+    }
 
     const answer = ANSWER.exec(line)?.groups?.answer?.trim().toLowerCase();
     if (!answer) continue;
     if (!change) throw new Error(`No change belongs to "${line}"`);
     if (answer !== "yes" && answer !== "no") throw new Error(`${change.company} ${change.occurredAt}: "${answer}" is not yes or no`);
-    verdicts.push({ ...change, isImportant: answer === "yes" });
+    verdict = { ...change, isImportant: answer === "yes" };
+    verdicts.push(verdict);
   }
   return verdicts;
 }
