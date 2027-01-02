@@ -127,6 +127,12 @@ describe.skipIf(!devUrl)("the data of the website on Neon dev", { timeout: 60_00
         expect(days.at(-1)).toEqual({ day: nameOf(daysAgo(399)), runs: 0, failedRuns: 0, checks: 0, failedChecks: 0, noise: 0 });
         expect(await readDailyStatus(tx, 1000)).toHaveLength(400);
       }));
+
+    it("lists nothing before the first run", () =>
+      inTransaction(async (tx) => {
+        await tx.delete(runs);
+        expect(await readDailyStatus(tx, 30)).toEqual([]);
+      }));
   });
 
   it("dates the last check by a good run that read a page", () =>
