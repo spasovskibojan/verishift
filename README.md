@@ -10,18 +10,6 @@ AI companies change their plans and limits all the time, and often nobody announ
 
 ## How it works
 
-```mermaid
-flowchart LR
-  P[Pricing page] --> C[Clean the text] --> D{Different?}
-  D -- yes --> R[Second check, 30 min later]
-  R -- gone --> N[Noise]
-  R -- still there --> J{Do the rules call it important?}
-  J -- no --> N
-  J -- yes --> A[Alert] --> S{Does a summary hold up against both versions?}
-  S -- no --> N
-  S -- yes --> W[Website]
-```
-
 1. **Read.** A run starts every 30 minutes on Cloudflare Workers and checks the pages that are due, each about four times a day. It follows robots.txt and [stops when a site asks](docs/bot.md).
 2. **Clean.** Menus, counters, dates and cookie banners are ignored, so only text with a meaning is compared.
 3. **Confirm.** A difference counts only when a second check, 30 minutes later, sees it too.
