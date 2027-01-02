@@ -96,8 +96,9 @@ const MIN_SHARED_WORDS = 4;
 function isOtherPrice(before: string, after: string): boolean {
   const pricedLines = [before, after].filter(hasPrice).length;
   if (pricedLines === 0) return false;
-  const prices = pricesOf(before);
-  if (prices !== "" && prices === pricesOf(after)) return false;
+  const [oldPrices, newPrices] = [pricesOf(before), pricesOf(after)];
+  // With the same prices nothing changed. An old price that still stands next to new ones didn't become one of them.
+  if (oldPrices.size > 0 && [...oldPrices].every((price) => newPrices.has(price))) return oldPrices.size < newPrices.size;
 
   const wordsIn = (line: string) => new Set(wordsOf(line).filter((word) => /\p{L}/u.test(word) && !PRICE_WORD.test(word)));
   const [oldWords, newWords] = [wordsIn(before), wordsIn(after)];
@@ -107,8 +108,8 @@ function isOtherPrice(before: string, after: string): boolean {
   return shared < MIN_SHARED_WORDS || shared < Math.min(oldWords.size, newWords.size) / 2;
 }
 
-function pricesOf(line: string): string {
-  return [...new Set(findAmounts(line).map(({ value, currency }) => `${value} ${currency}`))].sort().join();
+function pricesOf(line: string): Set<string> {
+  return new Set(findAmounts(line).map(({ value, currency }) => `${value} ${currency}`));
 }
 
 export function textOf(parts: readonly TextPart[]): string {

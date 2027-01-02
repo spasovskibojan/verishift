@@ -105,6 +105,11 @@ describe("changedLines", () => {
     expect(changedLines({ removed: ["Pro $20 per month"], added: ["Pro $25 per month"] }, { claims: switched })[0]!.isUnclear).toBe(true);
   });
 
+  it("calls no price changed while the old one still stands in the new line", () => {
+    const [change] = changedLines({ removed: ["10 team seats then $6 for each extra activated seat"], added: ["10 team seats then $5 for each extra activated seat then $6 for each extra activated seat"] });
+    expect(change!.isUnclear).toBe(true);
+  });
+
   it("lets old and new prices without a partner take turns", () => {
     const changes = changedLines({ removed: ["$1", "$2", "$3"], added: ["8€", "9€"] });
     expect(changes.map(({ before, after }) => textOf(before ?? after!))).toEqual(["$1", "8€", "$2", "9€", "$3"]);
