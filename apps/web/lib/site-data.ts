@@ -19,7 +19,7 @@ export interface SiteData {
   days: DayStatus[];
 }
 
-const MAX_STATUS_DAYS = 30;
+export const MAX_STATUS_DAYS = 30;
 
 let siteData: Promise<SiteData> | undefined;
 

@@ -31,7 +31,7 @@ A push to `main` goes live by itself, so the accounts that can push or deploy ar
 - It is never rendered as HTML. React escapes it, and a test fails when the website uses raw HTML.
 - Telegram gets it as plain text, without a parse mode.
 - Invisible and control characters are removed before both.
-- The website is static files with a Content-Security-Policy and has no code that runs for a visitor.
+- The website is static files, so no server code runs for a visitor. The browser runs the scripts of Next.js, and the Content-Security-Policy allows no scripts from other sites.
 
 ## Decision: rights
 - Each part has its own database role (`0004_add_roles.sql`). The website can only read four tables, not the full page texts. The Worker can't delete a row. A new table is closed until it is granted.

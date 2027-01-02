@@ -39,7 +39,7 @@ Measured from 24 December 2026 to 1 January 2027:
 | Page checks | 1,068, none failed |
 | Runs | 407, none failed |
 | Published changes (on 2 January) | 122 at 27 of the 28 companies: 6 seen live, 116 from the archive |
-| Left out as noise (on 2 January) | 6 of 12 confirmed live differences: 3 by the rules, 3 when the summary was checked |
+| Left out as noise (on 2 January) | 6 of 12 confirmed live differences: 3 by the rules, 3 by hand |
 | Cost | 0, everything runs on free plans |
 
 ## Built with

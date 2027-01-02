@@ -5,6 +5,7 @@ out/
 .next/
 next-env.d.ts
 coverage/
+.vitest/
 *.tsbuildinfo
 data/
 

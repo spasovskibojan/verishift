@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { readSiteData } from "../../lib/site-data.ts";
+import { MAX_STATUS_DAYS, readSiteData } from "../../lib/site-data.ts";
 import { formatDay, formatTime } from "../../lib/timeline.ts";
 
 const COLUMNS = ["Runs", "Failed runs", "Page checks", "Failed checks", "Left out"];
@@ -17,11 +17,11 @@ export default async function StatusPage() {
       <section className="pt-14 pb-10 sm:pt-20">
         <h1 className="display">Status</h1>
         <p className="mt-6 max-w-[56ch] text-lg leading-relaxed text-quiet">
-          A run starts every 30 minutes and checks the pages that are due. “Left out” counts the differences that were not worth your time:
-          A/B tests and unimportant changes.
+          A run starts every 30 minutes and checks the pages that are due. “Left out” counts the differences we did not publish: A/B
+          tests, unimportant changes and false alarms.
         </p>
         <p className="mt-4 max-w-[64ch] text-sm text-quiet tabular-nums">
-          Days in UTC, up to yesterday. The checks include our own test page and pages that are not listed here. This page was built on {formatTime(new Date())}
+          The last {MAX_STATUS_DAYS} days at most, in UTC and up to yesterday. The checks include our own test page and pages that are not listed here. This page was built on {formatTime(new Date())}
           {stats.lastRunAt && <>, after the checks of {formatTime(stats.lastRunAt)}</>}.
         </p>
       </section>

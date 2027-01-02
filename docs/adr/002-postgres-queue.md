@@ -21,7 +21,7 @@ Both queues are rows in tables that exist anyway.
 **Pages** (`sources`). `next_check_at` says when a page is due.
 - A run claims up to 8 due pages in one statement with `FOR UPDATE SKIP LOCKED`, so a second run takes other pages and never waits.
 - The claim is a lease: `lease_until` is 10 minutes ahead. A crashed run gives its pages back just by not renewing it.
-- A result is saved only while the page still has the lease of that check. A late or repeated check writes nothing.
+- A result is saved only while the page still has the lease of that check. A late or repeated check saves no result.
 - Rechecks go first, because a change has to be confirmed after 30 minutes.
 
 **Alerts** (`alerts`).

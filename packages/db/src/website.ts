@@ -112,15 +112,16 @@ export async function readSiteStats(db: Database): Promise<SiteStats> {
   return row!;
 }
 
-// Every full day since the first run, newest first. A day without runs is listed too, so an outage can't hide.
+// The last full days since the first run, newest first. A day without runs is listed too, so an outage can't hide.
 export async function readDailyStatus(db: Database, maxDays: number): Promise<DayStatus[]> {
   const { rows } = (await db.execute(sql`
     WITH days AS (
       SELECT generate_series(
-        greatest((SELECT min(started_at) AT TIME ZONE 'UTC' FROM runs)::date, (now() AT TIME ZONE 'UTC')::date - ${maxDays}::int),
+        greatest((min(started_at) AT TIME ZONE 'UTC')::date, (now() AT TIME ZONE 'UTC')::date - ${maxDays}::int),
         (now() AT TIME ZONE 'UTC')::date - 1,
         interval '1 day'
       )::date AS day
+      FROM runs HAVING count(*) > 0
     ), run_days AS (
       SELECT (started_at AT TIME ZONE 'UTC')::date AS day, count(*) AS runs, count(*) FILTER (WHERE status = 'failed') AS failed_runs,
         sum(claimed) AS checks, sum(failed) AS failed_checks
