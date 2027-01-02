@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { canonicalize } from "./canonicalize.ts";
 import { checkQuality, hasPrice } from "./quality.ts";
+import { cpuTimeOf } from "./cpu-time.ts";
 
 const check = (html: string) => checkQuality(canonicalize(html));
 const filler = "<p>We help small teams answer customer emails faster, in every language they need.</p>".repeat(3);
@@ -19,9 +20,10 @@ describe("hasPrice", () => {
 
 describe("hasPrice: speed", () => {
   it("stays fast on very long numbers", () => {
-    const start = performance.now();
-    for (const text of ["1".repeat(50_000), "1,".repeat(25_000)]) expect(hasPrice(text)).toBe(false);
-    expect(performance.now() - start).toBeLessThan(200);
+    const time = cpuTimeOf(() => {
+      for (const text of ["1".repeat(50_000), "1,".repeat(25_000)]) expect(hasPrice(text)).toBe(false);
+    });
+    expect(time).toBeLessThan(200);
   });
 });
 

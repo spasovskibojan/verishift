@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { canonicalize } from "./canonicalize.ts";
+import { cpuTimeOf } from "./cpu-time.ts";
 
 const textOf = (html: string) =>
   canonicalize(html)
@@ -225,8 +226,6 @@ describe("canonicalize: broken HTML", () => {
   });
 
   it("handles thousands of unclosed elements in linear time", () => {
-    const start = performance.now();
-    canonicalize("<svg><nav><div class=cookie><sup>".repeat(20_000));
-    expect(performance.now() - start).toBeLessThan(2_000);
+    expect(cpuTimeOf(() => canonicalize("<svg><nav><div class=cookie><sup>".repeat(20_000)))).toBeLessThan(2_000);
   });
 });

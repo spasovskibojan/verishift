@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { FetchFn } from "./fetch.ts";
 import { checkRobots, isAllowed } from "./robots.ts";
+import { cpuTimeOf } from "./cpu-time.ts";
 
 const PAGE = "https://acme.com/pricing";
 const file = (...lines: string[]) => lines.join("\n");
@@ -62,9 +63,7 @@ describe("isAllowed: which rule counts", () => {
 
   it("stays fast on a hostile file", () => {
     const hostile = [`Disallow: /${"*a".repeat(500_000)}`, `Disallow: ${" ".repeat(500_000)}x`, "%".repeat(500_000)];
-    const started = performance.now();
-    expect(allowed(hostile, `/${"a".repeat(2_000)}`)).toBe(true);
-    expect(performance.now() - started).toBeLessThan(1_000);
+    expect(cpuTimeOf(() => expect(allowed(hostile, `/${"a".repeat(2_000)}`)).toBe(true))).toBeLessThan(1_000);
   });
 });
 

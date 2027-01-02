@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { normalizeText } from "./normalize.ts";
+import { cpuTimeOf } from "./cpu-time.ts";
 
 describe("normalizeText", () => {
   it.each([
@@ -72,9 +73,10 @@ describe("normalizeText", () => {
   });
 
   it("stays fast on very long numbers", () => {
-    const start = performance.now();
-    for (const text of ["1".repeat(50_000), "1,".repeat(25_000)]) normalizeText(text);
-    expect(performance.now() - start).toBeLessThan(200);
+    const time = cpuTimeOf(() => {
+      for (const text of ["1".repeat(50_000), "1,".repeat(25_000)]) normalizeText(text);
+    });
+    expect(time).toBeLessThan(200);
   });
 
   it("keeps the line structure and drops lines that were only noise", () => {

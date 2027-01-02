@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Block } from "../canonicalize.ts";
 import { extractClaims, type PriceClaim } from "./regex.ts";
+import { cpuTimeOf } from "../cpu-time.ts";
 
 const block = (heading: string, ...lines: string[]): Block => ({ heading, text: lines.join("\n") });
 const plan = (...lines: string[]) => [block("Pro", ...lines)];
@@ -154,8 +155,6 @@ describe("extractClaims", () => {
     ["short lines", "$1/mo\n5 seats\n".repeat(20_000)],
     ["spaces", `trial${" ".repeat(1_000_000)}with`],
   ])("stays fast with very many %s", (_name, text) => {
-    const start = performance.now();
-    extractClaims(plan(text), plan(`${text}\n$2/mo`));
-    expect(performance.now() - start).toBeLessThan(3_000);
+    expect(cpuTimeOf(() => extractClaims(plan(text), plan(`${text}\n$2/mo`)))).toBeLessThan(3_000);
   });
 });

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { fingerprint } from "./blocks.ts";
 import { type Block, canonicalize } from "./canonicalize.ts";
 import { changedSections, describeChange, summarizeChange } from "./summarize-change.ts";
+import { cpuTimeOf } from "./cpu-time.ts";
 
 const block = (heading: string, ...lines: string[]): Block => ({ heading, text: lines.join("\n") });
 const pro = block("Pro", "$20", "SSO", "API");
@@ -287,8 +288,6 @@ describe("summarizeChange: any page", () => {
     ["blocks with the same heading", Array.from({ length: 100_000 }, (_, i) => block("Plan", `$${i}`))],
   ])("stays fast with very many %s", (_name, before) => {
     const after = before.map(({ heading, text }) => ({ heading, text: `${text}\n+1` }));
-    const start = performance.now();
-    summarizeChange(before, after);
-    expect(performance.now() - start).toBeLessThan(5_000);
+    expect(cpuTimeOf(() => summarizeChange(before, after))).toBeLessThan(5_000);
   });
 });

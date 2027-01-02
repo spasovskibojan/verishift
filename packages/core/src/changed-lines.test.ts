@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { changedLines, changedPart as changedParts, mostAlike, textOf } from "./changed-lines.ts";
+import { cpuTimeOf } from "./cpu-time.ts";
 
 const filler = "the same words stand here and say nothing new at all ".repeat(8);
 
@@ -43,9 +44,7 @@ describe("changedPart", () => {
 
   it("stays fast with huge lines", () => {
     const words = (seed: number) => Array.from({ length: 200_000 }, (_, i) => `w${(i * seed) % 997}`).join(" ");
-    const start = performance.now();
-    changedPart(words(3), words(7));
-    expect(performance.now() - start).toBeLessThan(2_000);
+    expect(cpuTimeOf(() => changedPart(words(3), words(7)))).toBeLessThan(2_000);
   });
 });
 
