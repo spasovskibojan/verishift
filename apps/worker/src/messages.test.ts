@@ -165,7 +165,7 @@ describe("buildDigest", () => {
 
   it("sums up a quiet week", () => {
     expect(buildDigest(days, week)).toBe(
-      "Your week: 21 Dec – 28 Dec\n\nPage checks: 377, failed: 2\nFailed runs: 1\nChanges that went away again: 3\n\nImportant changes: 0\nOther changes, without an alert: 0\n\nAll pages work.",
+      "Your week: 21 Dec – 28 Dec\n\nPage checks: 377, failed: 2\nFailed runs: 1\nChanges that went away again: 3\n\nImportant changes: 0\nOther changes, not important: 0\n\nAll pages work.",
     );
   });
 
@@ -178,7 +178,7 @@ describe("buildDigest", () => {
       silent: ["Softr"],
     });
     expect(text).toContain("Important changes: 1\nReceiptor AI (change 6)\n");
-    expect(text).toContain("without an alert: 2\nElevenLabs (change 2), Missive (change 7)\n");
+    expect(text).toContain("not important: 2\nElevenLabs (change 2), Missive (change 7)\n");
     expect(text).toContain("Pages with a problem: Acme (checks stopped)");
     expect(text).toContain("No good answer for two days: Softr");
     expect(text).not.toContain("All pages work");

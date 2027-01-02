@@ -130,7 +130,7 @@ export function buildDigest({ days }: Pick<DigestWeek, "days">, week: WeekSummar
     "",
     `Important changes: ${important.length}`,
     ...(important.length > 0 ? [pagesOf(important)] : []),
-    `Other changes, without an alert: ${unimportant.length}`,
+    `Other changes, not important: ${unimportant.length}`,
     ...(unimportant.length > 0 ? [pagesOf(unimportant)] : []),
   ];
   if (problems.length > 0) lines.push("", `Pages with a problem: ${listOf(problems.map(({ company, status }) => `${company} (${PROBLEMS[status] ?? status})`))}`);
