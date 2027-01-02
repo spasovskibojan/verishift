@@ -59,7 +59,7 @@ export default async function CompanyPage({ params }: Props) {
         )}
         <p className="mt-6 max-w-[56ch] text-sm text-quiet">
           {hasHistory
-            ? `Changes from before ${formatDay(followedSince)} come from archive copies taken weeks or months apart, so some are missing.`
+            ? `Changes from before ${formatDay(followedSince)} come from archive copies taken weeks or months apart. Changes between two copies, or between the last copy and our first check, can be missing.`
             : "No checked older changes yet."}
         </p>
       </section>

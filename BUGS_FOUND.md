@@ -1,6 +1,6 @@
 # Bugs found
 
-Every fixed bug has a test, so it can't come back unnoticed.
+Every fixed bug has a test where one is possible, so it can't come back unnoticed. Mistakes in settings have none.
 
 ## A moved line break looked like a price change (31 Dec 2026, seen on the live site)
 - **Symptom:** a company redesigned its page and kept its prices, but the site showed "Before $590 per workspace / year, After per workspace / year".

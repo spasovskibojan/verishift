@@ -11,7 +11,7 @@ AI companies change their plans and limits all the time, and often nobody announ
 ## How it works
 
 1. **Read.** A run starts every 30 minutes on Cloudflare Workers and checks the pages that are due, each about four times a day. It follows robots.txt and [stops when a site asks](docs/bot.md).
-2. **Clean.** Menus, counters, dates and cookie banners are ignored, so only text with a meaning is compared.
+2. **Clean.** Menus, cookie banners, customer counters, "updated on" dates and © years are ignored, so only text with a meaning is compared.
 3. **Confirm.** A difference counts only when a second check, 30 minutes later, sees it too.
 4. **Judge.** Plain rules, without AI, decide whether it matters. A price change is claimed only when both prices belong to the same plan and the same billing period.
 5. **Publish.** An important change goes on the website once its summary has been checked against both versions of the page. This step is still done by hand. The page of a change shows the summary with the old and the new lines, the times and a link to the source.
