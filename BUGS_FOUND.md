@@ -2,6 +2,12 @@
 
 Every fixed bug has a test where one is possible, so it can't come back unnoticed. Mistakes in settings have none.
 
+## An unchanged price was shown as changed (2 Jan 2027, review of the public pages)
+- **Symptom:** "$6" stood before "$5, then $6", as if the price had gone down.
+- **Cause:** two similar lines with different prices were paired, also when the old price was still in the new line.
+- **Fix:** such lines are shown as removed and added (`packages/core/src/changed-lines.ts`). 1 of 1,379 shown pairs was affected.
+- **Test:** `calls no price changed while the old one still stands in the new line`.
+
 ## A moved line break looked like a price change (31 Dec 2026, seen on the live site)
 - **Symptom:** a company redesigned its page and kept its prices, but the site showed "Before $590 per workspace / year, After per workspace / year".
 - **Cause:** lines were compared one by one. The old page had the price and its period on one line, the new one on two, with a "Popular" badge between them.
