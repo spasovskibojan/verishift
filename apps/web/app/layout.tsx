@@ -23,9 +23,12 @@ export default function RootLayout({ children }: { children: ReactNode }) {
         <main className="mx-auto max-w-5xl px-5">{children}</main>
         <footer className="mx-auto mt-24 max-w-5xl px-5 pb-12 text-sm leading-relaxed text-quiet">
           <p className="max-w-[60ch]">Verishift is not affiliated with the companies it follows, and it keeps to robots.txt.</p>
-          <p className="mt-2">
+          <p className="mt-2 flex flex-wrap gap-x-6">
             <a href={BOT_PAGE} className="link">
               What the bot does, and how to stop it on your site
+            </a>
+            <a href="/status" className="link">
+              Status
             </a>
           </p>
         </footer>

@@ -14,12 +14,17 @@ export default async function HomePage() {
         <h1 className="display max-w-[16ch]">What AI companies change, with proof</h1>
         <p className="mt-6 max-w-[56ch] text-lg leading-relaxed text-quiet">
           Verishift reads {companies.length} pricing pages every six hours and lists what is different: prices, plans, limits, features
-          and AI models. A new change is listed only when a second check, about 30 minutes later, sees it too.
-          {hasHistory && " Older changes come from copies in the Common Crawl archive. Two separate AI reviews agreed on each one."}
+          and AI models. A new change is listed only when a second check, about 30 minutes later, sees it too, and after its
+          summary is checked against both versions of the page.
+          {hasHistory &&
+            " Older changes come from copies in the Common Crawl archive. Two separate AI reviews judged each one, and where they disagreed, both copies were read again."}
         </p>
         <p className="mt-6 text-sm text-quiet tabular-nums">
           {stats.lastRunAt && <>Last check {formatTime(stats.lastRunAt)}. </>}
-          {stats.noise} {stats.noise === 1 ? "difference" : "differences"} left out as noise.
+          {stats.noise} {stats.noise === 1 ? "difference" : "differences"} left out as noise.{" "}
+          <a href="/status" className="link">
+            Numbers for each day
+          </a>
         </p>
       </section>
 

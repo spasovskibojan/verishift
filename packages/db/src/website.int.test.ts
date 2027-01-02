@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import type { Database } from "./lease.ts";
 import { changes, companies, runs, snapshots, sources } from "./schema.ts";
 import { devUrl } from "./testing/dev-database.ts";
-import { readPublicChanges, readPublicCompanies, readSiteStats } from "./website.ts";
+import { readDailyStatus, readPublicChanges, readPublicCompanies, readSiteStats } from "./website.ts";
 
 describe.skipIf(!devUrl)("the data of the website on Neon dev", { timeout: 60_000 }, () => {
   // Rolled back at the end, because these companies are not hidden.
@@ -22,7 +22,8 @@ describe.skipIf(!devUrl)("the data of the website on Neon dev", { timeout: 60_00
   };
 
   const details = { sections: [{ heading: "Pro", removed: ["$20"], added: ["$25"] }], reordered: [] };
-  const confirmed = { state: "confirmed" as const, isImportant: true, details, confirmedAt: new Date("2026-12-25T10:00:00Z"), previousSeenAt: new Date("2026-12-25T03:30:00Z") };
+  const sentence = "Pro costs more.";
+  const confirmed = { state: "confirmed" as const, isImportant: true, details, sentence, confirmedAt: new Date("2026-12-25T10:00:00Z"), previousSeenAt: new Date("2026-12-25T03:30:00Z") };
 
   const addCompany = async (tx: Database, rows: Partial<typeof changes.$inferInsert>[], { isHidden = false, isCanary = false } = {}) => {
     const name = `website-test-${crypto.randomUUID()}`;
@@ -43,20 +44,29 @@ describe.skipIf(!devUrl)("the data of the website on Neon dev", { timeout: 60_00
   it("shows only important changes that are certain, newest first", () =>
     inTransaction(async (tx) => {
       const { name, url } = await addCompany(tx, [
-        { ...confirmed, sentence: "Pro costs more.", highlights: [{ type: "feature", text: "SSO" }], isMinor: true },
+        { ...confirmed, highlights: [{ type: "feature", text: "SSO" }], isMinor: true },
         { ...confirmed, state: "historical", confirmedAt: null, occurredAt: new Date("2026-05-01T00:00:00Z") },
         { ...confirmed, state: "extracted", confirmedAt: new Date("2026-12-26T10:00:00Z") },
         { ...confirmed, isImportant: false },
         { ...confirmed, isImportant: null },
         { ...confirmed, state: "ab_flip" },
-        { state: "candidate" },
+        { ...confirmed, state: "candidate" },
       ]);
       const shown = (await readAll(tx)).filter(({ company }) => company === name);
       expect(shown.map(({ date }) => date.toISOString())).toEqual(["2026-12-26T10:00:00.000Z", "2026-12-25T10:00:00.000Z", "2026-05-01T00:00:00.000Z"]);
       expect(shown.map(({ isHistorical }) => isHistorical)).toEqual([false, false, true]);
       const dates = { date: confirmed.confirmedAt, previousSeenAt: confirmed.previousSeenAt, firstSeenAt: expect.any(Date) };
-      expect(shown[1]).toEqual({ id: expect.any(Number), company: name, slug: name, url, isHistorical: false, ...dates, details, sentence: "Pro costs more.", highlights: [{ type: "feature", text: "SSO" }], isMinor: true });
-      expect(shown[0]).toMatchObject({ sentence: null, highlights: [], isMinor: false });
+      expect(shown[1]).toEqual({ id: expect.any(Number), company: name, slug: name, url, isHistorical: false, ...dates, details, sentence, highlights: [{ type: "feature", text: "SSO" }], isMinor: true });
+      expect(shown[0]).toMatchObject({ sentence, highlights: [], isMinor: false });
+    }));
+
+  it("keeps a change back until it has a checked sentence", () =>
+    inTransaction(async (tx) => {
+      const { name } = await addCompany(tx, [
+        { ...confirmed, sentence: null },
+        { ...confirmed, state: "historical", sentence: null, occurredAt: new Date("2026-05-01T00:00:00Z") },
+      ]);
+      expect((await readAll(tx)).filter(({ company }) => company === name)).toEqual([]);
     }));
 
   it("never shows our test page or a hidden company", () =>
@@ -82,6 +92,42 @@ describe.skipIf(!devUrl)("the data of the website on Neon dev", { timeout: 60_00
       const after = await readSiteStats(tx);
       expect([after.companies - before.companies, after.noise - before.noise]).toEqual([2, 2]);
     }));
+
+  describe("the status of each day", () => {
+    const DAY_MS = 24 * 60 * 60 * 1000;
+    const daysAgo = (days: number) => new Date(Date.now() - days * DAY_MS);
+    const nameOf = (date: Date) => date.toISOString().slice(0, 10);
+
+    it("counts the runs, the checks and what was left out", () =>
+      inTransaction(async (tx) => {
+        const of = async () => (await readDailyStatus(tx, 30)).find(({ day }) => day === nameOf(daysAgo(1)));
+        const before = (await of()) ?? { runs: 0, failedRuns: 0, checks: 0, failedChecks: 0, noise: 0 };
+        await tx.insert(runs).values([
+          { startedAt: daysAgo(1), status: "succeeded", claimed: 8, failed: 1 },
+          { startedAt: daysAgo(1), status: "failed", claimed: 3, failed: 3 },
+        ]);
+        const noise = { ...confirmed, isImportant: false, confirmedAt: daysAgo(1) };
+        await addCompany(tx, [noise, { ...confirmed, confirmedAt: daysAgo(1) }, { state: "ab_flip", createdAt: daysAgo(1) }]);
+        await addCompany(tx, [noise], { isHidden: true });
+        expect(await of()).toEqual({
+          day: nameOf(daysAgo(1)),
+          runs: before.runs + 2,
+          failedRuns: before.failedRuns + 1,
+          checks: before.checks + 11,
+          failedChecks: before.failedChecks + 4,
+          noise: before.noise + 2,
+        });
+      }));
+
+    it("lists full days only, newest first, and a day without runs too", () =>
+      inTransaction(async (tx) => {
+        await tx.insert(runs).values([{ startedAt: daysAgo(400) }, { startedAt: new Date() }]);
+        const days = await readDailyStatus(tx, 399);
+        expect(days.map(({ day }) => day)).toEqual(Array.from({ length: 399 }, (_, index) => nameOf(daysAgo(index + 1))));
+        expect(days.at(-1)).toEqual({ day: nameOf(daysAgo(399)), runs: 0, failedRuns: 0, checks: 0, failedChecks: 0, noise: 0 });
+        expect(await readDailyStatus(tx, 1000)).toHaveLength(400);
+      }));
+  });
 
   it("dates the last check by a good run that read a page", () =>
     inTransaction(async (tx) => {

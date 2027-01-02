@@ -55,7 +55,7 @@ export default async function CompanyPage({ params }: Props) {
         {own.length > 0 ? (
           <ChangeTimeline changes={own} />
         ) : (
-          <p className="mt-6 text-quiet">No important change since {formatDay(followedSince)}.</p>
+          <p className="mt-6 text-quiet">No change published since {formatDay(followedSince)}.</p>
         )}
         <p className="mt-6 max-w-[56ch] text-sm text-quiet">
           {hasHistory

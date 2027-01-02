@@ -2,8 +2,10 @@ import { type ClaimedValue, withoutControlCharacters } from "@verishift/core";
 import {
   type ChangeDetails,
   connect,
+  type DayStatus,
   type PublicChange,
   type PublicCompany,
+  readDailyStatus,
   readPublicChanges,
   readPublicCompanies,
   readSiteStats,
@@ -14,7 +16,10 @@ export interface SiteData {
   changes: PublicChange[];
   companies: PublicCompany[];
   stats: SiteStats;
+  days: DayStatus[];
 }
+
+const MAX_STATUS_DAYS = 30;
 
 let siteData: Promise<SiteData> | undefined;
 
@@ -29,7 +34,12 @@ async function loadSiteData(): Promise<SiteData> {
   if (!url) throw new Error("DATABASE_URL is missing. Locally: pnpm db:login web_reader");
 
   const db = connect(url);
-  const [changes, companies, stats] = await Promise.all([readPublicChanges(db), readPublicCompanies(db), readSiteStats(db)]);
+  const [changes, companies, stats, days] = await Promise.all([
+    readPublicChanges(db),
+    readPublicCompanies(db),
+    readSiteStats(db),
+    readDailyStatus(db, MAX_STATUS_DAYS),
+  ]);
   // An empty site must never replace a good one.
   if (changes.length === 0 || companies.length === 0) throw new Error("The database has nothing to show, so the site is not built");
   const readableChanges = changes.map((change) => ({
@@ -38,7 +48,7 @@ async function loadSiteData(): Promise<SiteData> {
     sentence: change.sentence && withoutControlCharacters(change.sentence),
     highlights: change.highlights.map(({ type, text }) => ({ type, text: withoutControlCharacters(text) })),
   }));
-  return { changes: readableChanges, companies, stats };
+  return { changes: readableChanges, companies, stats, days };
 }
 
 function readable({ sections, reordered, claims = [] }: ChangeDetails): ChangeDetails {
