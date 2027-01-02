@@ -25,3 +25,7 @@ catalog:
 allowBuilds:
   esbuild: true
   workerd: true
+
+# ws comes only with wrangler (local development). Older versions have known security holes. Remove this when wrangler brings a fixed one.
+overrides:
+  ws@>=8.0.0 <8.23.4: 8.23.4
